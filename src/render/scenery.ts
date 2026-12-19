@@ -7,6 +7,9 @@ import {
   getRuinSky,
 } from '../art/backdrop';
 import { mod, px, type Ctx } from '../art/pixel';
+import { getRuinAssets } from '../art/ruinScenes';
+import { FOREGROUND_OVERHANGS } from './sceneryBeats';
+import { project, type Camera } from './projection';
 import type { RenderView } from './depth';
 import type { RenderModel } from './model';
 import type { Viewport } from './viewport';
@@ -86,4 +89,41 @@ export function drawBackdrop(ctx: Ctx, view: RenderView, model: RenderModel): vo
     view.width,
   );
 
+}
+
+
+/** World-anchored canopy boughs that sweep over the boat from the top corners. */
+export function drawOverhangs(
+  ctx: Ctx,
+  view: RenderView,
+  model: RenderModel,
+  cam: Camera,
+  bend: Float32Array,
+): void {
+  if (!view.depth) return;
+  const asset = getRuinAssets().hangingCanopy;
+  const playerS = model.session.player.s;
+  for (const spec of FOREGROUND_OVERHANGS) {
+    const dz = spec.s - playerS;
+    if (dz < 1.4 || dz > 82) continue;
+    const p = project(view, cam, model.session.track, bend, spec.s, spec.side * 0.84, 7.4);
+    if (!p) continue;
+    const width = spec.width * p.scale;
+    if (width < 10) continue;
+    const height = width * (asset.h / asset.w);
+    const x = Math.round(p.x - width * 0.5);
+    const y = Math.round(p.y - height * 0.08);
+    if (x + width < -20 || x > view.width + 20) continue;
+    if (spec.side < 0) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(Math.round(p.x), 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(asset.canvas, 0, 0, asset.w, asset.h, -Math.round(width * 0.5), y, Math.round(width), Math.round(height));
+      ctx.restore();
+    } else {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(asset.canvas, 0, 0, asset.w, asset.h, x, y, Math.round(width), Math.round(height));
+    }
+  }
 }

@@ -49,7 +49,20 @@ import {
   project,
   solveRowGeometry,
 } from '../src/render/projection';
-import { createViewport } from '../src/render/viewport';
+import { CAM_HEIGHT, createViewport } from '../src/render/viewport';
+import {
+  FOREGROUND_OVERHANGS,
+  GALLERY,
+  LIP_PROPS,
+  OVERHEAD_SPANS,
+  WATERFALLS,
+  WALL_PROPS,
+  WATERLINE_PROPS,
+  galleryFrames,
+  inGallery,
+  propLat,
+} from '../src/render/sceneryBeats';
+import { galleryOpeningAt } from '../src/render/gallery';
 
 const track = createTrack();
 const base = createViewport(640, 360);
@@ -94,7 +107,7 @@ describe('render view and camera depth', () => {
       expect(Math.abs(view.pitchPx)).toBeLessThanOrEqual(11 + 1e-9);
       expect(Math.abs(view.rollK)).toBeLessThanOrEqual(0.03 + 1e-9);
       expect(view.focal).toBeGreaterThanOrEqual(base.focal);
-      expect(view.focal).toBeLessThanOrEqual(base.focal * 1.046);
+      expect(view.focal).toBeLessThanOrEqual(base.focal * 1.061);
       expect(view.horizonY).toBeCloseTo(view.baseHorizonY + view.pitchPx, 6);
     }
   });
@@ -122,7 +135,7 @@ describe('render view and camera depth', () => {
     const normal = viewAt(300, true, false);
     const boost = viewAt(300, true, true);
     expect(boost.focal).toBeGreaterThan(normal.focal);
-    expect(boost.focal / normal.focal).toBeCloseTo(1.045, 4);
+    expect(boost.focal / normal.focal).toBeCloseTo(1.06, 4);
   });
 });
 
@@ -215,18 +228,25 @@ describe('universal bank terrain', () => {
     expect(terraceTopHeightAt(BRIDGE_CENTER_S)).toBeCloseTo(BRIDGE_ABUTMENT_HEIGHT, 5);
   });
 
-  it('raises one tall cliff near the start and abutments at the bridge', () => {
+  it('raises gateway cliffs, the bridge abutments, and the gallery walls', () => {
     expect(START_CLIFF_HEIGHT).toBeGreaterThanOrEqual(12);
     expect(BRIDGE_ABUTMENT_HEIGHT).toBeGreaterThan(9);
     expect(terrainHeightAt(180, 1)).toBeCloseTo(START_CLIFF_HEIGHT, 5);
-    expect(terrainHeightAt(180, -1)).toBeLessThan(2);
+    expect(terrainHeightAt(180, -1)).toBeGreaterThan(8);
     expect(terrainHeightAt(40, 1)).toBeLessThan(2);
+    expect(terrainHeightAt(40, -1)).toBeLessThan(2);
     expect(terrainHeightAt(340, 1)).toBeLessThan(2);
     for (let s = BRIDGE_CENTER_S - 12; s <= BRIDGE_CENTER_S + 12; s += 4) {
       expect(terrainHeightAt(s, 1)).toBeCloseTo(BRIDGE_ABUTMENT_HEIGHT, 5);
       expect(terrainHeightAt(s, -1)).toBeCloseTo(BRIDGE_ABUTMENT_HEIGHT, 5);
     }
-    expect(terrainHeightAt(650, 1)).toBeLessThan(2.5);
+    expect(terrainHeightAt(650, 1)).toBeGreaterThan(6);
+    expect(terrainHeightAt(1330, 1)).toBeGreaterThan(8);
+    expect(terrainHeightAt(1330, -1)).toBeGreaterThan(8);
+    expect(terrainHeightAt(500, 1)).toBeLessThan(3);
+    expect(terrainHeightAt(500, -1)).toBeLessThan(3);
+    expect(terrainHeightAt(1788, 1)).toBeLessThan(3);
+    expect(terrainHeightAt(1788, -1)).toBeLessThan(3);
   });
 
   it('keeps full terrain height bounded and continuous', () => {
@@ -295,5 +315,86 @@ describe('universal bank terrain', () => {
     const terraceGap = TERRACE_END_S - TERRACE_START_S;
     expect(leftCovered).toBeLessThan(rightCovered - terraceGap + 6);
     expect(leftCovered).toBeGreaterThan(0);
+  });
+});
+
+
+describe('Hydro Thunder set pieces', () => {
+  const zoneGates = track.gates.filter((g) => g.s <= PILOT_END_S);
+  const gateReach = Math.max(...track.gates.map((g) => Math.abs(g.lat) + g.span));
+
+  it('keeps spans and the gallery inside zone 0 and clear of gates', () => {
+    expect(OVERHEAD_SPANS.length).toBeGreaterThanOrEqual(5);
+    expect(zoneGates.length).toBe(3);
+    for (const spec of OVERHEAD_SPANS) {
+      expect(spec.centerS - spec.halfLen).toBeGreaterThan(0);
+      expect(spec.centerS + spec.halfLen).toBeLessThan(PILOT_END_S);
+      for (const gate of zoneGates) {
+        expect(Math.abs(gate.s - spec.centerS)).toBeGreaterThan(spec.halfLen + 25);
+      }
+    }
+    expect(GALLERY.startS).toBeGreaterThan(0);
+    expect(GALLERY.endS).toBeLessThan(PILOT_END_S);
+    for (const gate of zoneGates) {
+      expect(gate.s < GALLERY.startS - 15 || gate.s > GALLERY.endS + 15).toBe(true);
+    }
+    const frames = galleryFrames();
+    expect(frames.length).toBeGreaterThan(10);
+    for (const f of frames) {
+      expect(inGallery(f)).toBe(true);
+      expect(f).toBeGreaterThan(GALLERY.startS);
+      expect(f).toBeLessThanOrEqual(GALLERY.endS);
+    }
+  });
+
+  it('keeps every arch and gallery rib above camera and boat height', () => {
+    for (const spec of OVERHEAD_SPANS) {
+      const centerOpen = spec.archSpring + (spec.archRise - spec.thickness);
+      expect(centerOpen).toBeGreaterThan(CAM_HEIGHT + 1.5);
+      expect(spec.pierInnerLat).toBeGreaterThan(1.0);
+      expect(spec.deckBottom).toBeGreaterThan(centerOpen);
+      expect(spec.parapetTop).toBeGreaterThan(spec.deckTop);
+    }
+    expect(galleryOpeningAt(0)).toBeGreaterThan(CAM_HEIGHT + 2.5);
+    expect(galleryOpeningAt(GALLERY.innerLat)).toBeGreaterThan(CAM_HEIGHT + 0.05);
+    expect(GALLERY.innerLat).toBeGreaterThan(1.0);
+    expect(GALLERY.topH).toBeGreaterThan(GALLERY.ceilH);
+    expect(GALLERY.ceilH).toBeGreaterThan(CAM_HEIGHT + 2);
+  });
+
+  it('places layered props outside the channel and inside zone 0', () => {
+    const all = [...WALL_PROPS, ...LIP_PROPS, ...WATERLINE_PROPS];
+    expect(WALL_PROPS.length).toBeGreaterThan(20);
+    expect(LIP_PROPS.length).toBeGreaterThan(80);
+    expect(WATERLINE_PROPS.length).toBeGreaterThan(20);
+    for (const prop of all) {
+      expect(prop.s).toBeGreaterThan(0);
+      expect(prop.s).toBeLessThan(PILOT_END_S);
+      expect(Math.abs(propLat(prop))).toBeGreaterThan(Math.max(1.02, gateReach));
+      expect(prop.scale).toBeGreaterThan(0.4);
+      expect(prop.scale).toBeLessThanOrEqual(1.3);
+    }
+    for (const spec of FOREGROUND_OVERHANGS) {
+      expect(spec.s).toBeGreaterThan(0);
+      expect(spec.s).toBeLessThan(PILOT_END_S);
+      for (const gate of zoneGates) {
+        expect(Math.abs(gate.s - spec.s)).toBeGreaterThan(12);
+      }
+    }
+  });
+
+  it('keeps waterfalls in zone 0 and clear of gates', () => {
+    expect(WATERFALLS.length).toBeGreaterThanOrEqual(5);
+    for (const wf of WATERFALLS) {
+      expect(wf.s).toBeGreaterThan(0);
+      expect(wf.s).toBeLessThan(PILOT_END_S);
+      expect(wf.topH).toBeGreaterThan(1.5);
+      for (const gate of zoneGates) {
+        expect(Math.abs(wf.s - gate.s)).toBeGreaterThan(10);
+      }
+      if (wf.s >= GALLERY.startS && wf.s <= GALLERY.endS) {
+        expect(GALLERY.gaps.some(([a, b]) => wf.s >= a && wf.s <= b)).toBe(true);
+      }
+    }
   });
 });

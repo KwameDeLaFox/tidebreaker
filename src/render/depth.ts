@@ -88,7 +88,7 @@ export function createRenderView(base: Viewport, session: RaceSession, depth: bo
     5;
 
   const boosting = session.player.boostTimer > 0;
-  const focal = base.focal * (boosting ? 1.045 : 1);
+  const focal = base.focal * (boosting ? 1.06 : 1);
   const horizonY = base.horizonY + pitchPx;
 
   return {

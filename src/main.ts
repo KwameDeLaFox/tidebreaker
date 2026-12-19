@@ -16,9 +16,10 @@ import type { RenderModel } from './render/model';
 import { createRenderView } from './render/depth';
 import { drawForeground, drawObjects } from './render/objects';
 import { BOAT_DZ, buildBendProfile, createCamera } from './render/projection';
-import { drawBackdrop } from './render/scenery';
+import { drawBackdrop, drawOverhangs } from './render/scenery';
 import { Screen } from './render/screen';
-import { drawBridgeOverhead } from './render/spans';
+import { drawGalleryOverhead } from './render/gallery';
+import { drawSpanOverhead } from './render/spans';
 import { drawWater } from './render/water';
 import { WakeTrail, drawWakeTrail } from './render/wake';
 
@@ -308,11 +309,13 @@ class Game {
     mark('boat');
     this.effects.draw(ctx);
     if (view.depth) {
-      drawBridgeOverhead(ctx, view, cam, session.track, bendProfile);
+      drawSpanOverhead(ctx, view, cam, session.track, bendProfile);
+      drawGalleryOverhead(ctx, view, cam, session.track, bendProfile);
     }
     ctx.restore();
 
     drawForeground(ctx, view, model);
+    drawOverhangs(ctx, view, model, cam, bendProfile);
     mark('foreground');
     drawHud(ctx, view, model);
     mark('hud');
@@ -455,6 +458,15 @@ class Game {
     return out;
   }
 
+  /** Advances update and render without waiting for animation frames. */
+  debugTick(frames = 1): void {
+    const n = Math.max(1, Math.min(600, Math.floor(frames)));
+    for (let i = 0; i < n; i++) {
+      this.update(1 / 60);
+      this.render();
+    }
+  }
+
   getPhase(): GamePhase {
     return this.phase;
   }
@@ -493,6 +505,7 @@ async function boot(): Promise<void> {
       setDepth: (enabled: boolean) => game.debugSetDepth(enabled),
       setProfiling: (on: boolean) => game.debugSetProfiling(on),
       profile: () => game.debugProfile(),
+      tick: (frames = 1) => game.debugTick(frames),
       phase: () => game.getPhase(),
     };
     (window as unknown as { __game?: typeof api }).__game = api;

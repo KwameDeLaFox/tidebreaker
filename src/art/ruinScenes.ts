@@ -46,6 +46,14 @@ export type RuinAssetId =
   | 'edgeGrass'
   | 'edgePalm'
   | 'edgeLog'
+  | 'wallRelief'
+  | 'guardianHead'
+  | 'ruinNiche'
+  | 'brokenColumn'
+  | 'rootTangle'
+  | 'fernShelf'
+  | 'hangingCanopy'
+  | 'rockSpire'
   | 'foreground';
 
 export interface RuinAsset {
@@ -1407,6 +1415,435 @@ function buildEdgeLog(): RuinAsset {
   return { id: 'edgeLog', canvas, w: W, h: H, worldWidth: 4.4 };
 }
 
+
+// ------------------------------------------------------- set piece props
+
+function rootStrand(
+  ctx: Ctx,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  bend: number,
+  thick: number,
+): void {
+  const steps = 16;
+  let lx = x0;
+  let ly = y0;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const cx = (x0 + x1) / 2 + bend;
+    const cy = (y0 + y1) / 2;
+    const x = mt * mt * x0 + 2 * mt * t * cx + t * t * x1;
+    const y = mt * mt * y0 + 2 * mt * t * cy + t * t * y1;
+    line(ctx, lx, ly, x, y, P.ruinTrunkDark, thick + 2);
+    line(ctx, lx, ly - 1, x, y - 1, P.ruinTrunk, thick);
+    line(ctx, lx - 1, ly - 2, x - 1, y - 2, P.ruinTrunkLight, 1);
+    if (i % 4 === 0) rect(ctx, Math.round(x) - 1, Math.round(y) - 2, 3, 2, P.ruinTrunkMoss);
+    lx = x;
+    ly = y;
+  }
+}
+
+function buildWallRelief(): RuinAsset {
+  const W = 108;
+  const H = 120;
+  const { canvas, ctx } = canvasOf(W, H);
+  // Slab with broken corners.
+  stoneFace(ctx, 10, 12, 88, 96, {
+    seed: 2101,
+    blockW: 16,
+    blockH: 11,
+    moss: 0.16,
+    lit: 'left',
+    shadeSide: 'right',
+  });
+  ctx.clearRect(82, 10, 24, 9);
+  ctx.clearRect(4, 98, 12, 12);
+  ctx.clearRect(90, 88, 14, 12);
+  rect(ctx, 10, 12, 88, 2, P.ruinStoneHi);
+  rect(ctx, 10, 106, 88, 2, P.ruinStoneDeep);
+  // Carved frame bands
+  carvedBand(ctx, 16, 18, 76, 11, 2103, 'step');
+  carvedBand(ctx, 16, 88, 76, 9, 2104, 'diamond');
+  rect(ctx, 16, 32, 2, 55, P.ruinStoneHi);
+  rect(ctx, 90, 32, 2, 55, P.ruinStoneShade);
+  // Large carved guardian mask in relief
+  rect(ctx, 26, 36, 56, 7, P.ruinStoneHi);
+  rect(ctx, 26, 43, 56, 3, P.ruinStoneDeep);
+  rect(ctx, 28, 47, 16, 8, '#111b1b');
+  rect(ctx, 64, 47, 16, 8, '#111b1b');
+  px(ctx, 31, 50, P.ruinStoneMossLight);
+  px(ctx, 67, 50, P.ruinStoneMossLight);
+  rect(ctx, 31, 54, 10, 2, P.ruinStoneShade);
+  rect(ctx, 67, 54, 10, 2, P.ruinStoneShade);
+  rect(ctx, 48, 46, 12, 26, P.ruinStoneLight);
+  rect(ctx, 56, 46, 4, 26, P.ruinStoneShade);
+  rect(ctx, 42, 69, 24, 4, P.ruinStoneShade);
+  rect(ctx, 34, 77, 40, 6, '#111b1b');
+  rect(ctx, 34, 83, 40, 2, P.ruinStoneHi);
+  rect(ctx, 36, 75, 36, 2, P.ruinStoneLight);
+  // Cheek lines and chips
+  for (const sx of [22, 80]) {
+    rect(ctx, sx, 50, 4, 26, P.ruinStoneShade);
+    rect(ctx, sx + 1, 52, 2, 22, P.ruinStoneLight);
+  }
+  mossDrape(ctx, 12, 10, 34, 2105, 12);
+  mossDrape(ctx, 62, 9, 30, 2106, 9);
+  hangingVine(ctx, 20, 14, 28, 3.7);
+  hangingVine(ctx, 86, 16, 22, 4.9);
+  grassTuft(ctx, 16, 108, 7, 2107);
+  return { id: 'wallRelief', canvas, w: W, h: H, worldWidth: 4.8 };
+}
+
+function buildGuardianHead(): RuinAsset {
+  const W = 108;
+  const H = 130;
+  const { canvas, ctx } = canvasOf(W, H);
+  const baseY = 126;
+  // Plinth
+  stoneFace(ctx, 8, 104, 92, 20, { seed: 2111, blockW: 18, blockH: 10, moss: 0.25, lit: 'top' });
+  rect(ctx, 8, 104, 92, 2, P.ruinStoneHi);
+  carvedBand(ctx, 14, 110, 80, 10, 2112, 'step');
+  // Head block with cut crown corners
+  stoneFace(ctx, 16, 18, 76, 86, {
+    seed: 2113,
+    blockW: 15,
+    blockH: 10,
+    moss: 0.2,
+    lit: 'left',
+    shadeSide: 'right',
+  });
+  ctx.clearRect(16, 10, 16, 9);
+  ctx.clearRect(76, 10, 16, 9);
+  // Headdress
+  rect(ctx, 24, 12, 60, 12, P.ruinStoneLight);
+  rect(ctx, 24, 12, 60, 2, P.ruinStoneHi);
+  rect(ctx, 28, 16, 52, 4, P.ruinStoneShade);
+  for (let gx = 30; gx < 78; gx += 12) rect(ctx, gx, 14, 6, 3, P.ruinStoneMoss);
+  // Brow
+  rect(ctx, 22, 44, 60, 7, P.ruinStoneHi);
+  rect(ctx, 22, 51, 60, 4, P.ruinStoneShade);
+  // Eyes
+  rect(ctx, 26, 55, 20, 12, '#111b1b');
+  rect(ctx, 62, 55, 20, 12, '#111b1b');
+  rect(ctx, 30, 59, 8, 4, '#0b1414');
+  rect(ctx, 66, 59, 8, 4, '#0b1414');
+  px(ctx, 33, 58, P.ruinStoneMossLight);
+  px(ctx, 69, 58, P.ruinStoneMossLight);
+  // Nose
+  rect(ctx, 46, 50, 16, 32, P.ruinStoneLight);
+  rect(ctx, 56, 50, 6, 32, P.ruinStoneShade);
+  rect(ctx, 42, 78, 24, 5, P.ruinStoneShade);
+  // Mouth
+  rect(ctx, 32, 88, 44, 9, '#111b1b');
+  rect(ctx, 32, 97, 48, 4, P.ruinStoneHi);
+  rect(ctx, 36, 86, 36, 2, P.ruinStoneLight);
+  // Cheeks
+  for (const sx of [20, 82]) {
+    rect(ctx, sx, 58, 4, 26, P.ruinStoneShade);
+    rect(ctx, sx + 1, 60, 2, 22, P.ruinStoneLight);
+  }
+  mossDrape(ctx, 24, 10, 34, 2115, 10);
+  mossDrape(ctx, 60, 11, 26, 2116, 8);
+  hangingVine(ctx, 18, 22, 30, 5.2);
+  hangingVine(ctx, 88, 24, 26, 6.4);
+  fern(ctx, 14, baseY, 16, 2117, true);
+  fern(ctx, 94, baseY, 16, 2118);
+  broadLeafPlant(ctx, 26, baseY, 13, 2119);
+  grassTuft(ctx, 56, baseY, 8, 2120);
+  return { id: 'guardianHead', canvas, w: W, h: H, worldWidth: 5.2 };
+}
+
+function buildRuinNiche(): RuinAsset {
+  const W = 98;
+  const H = 134;
+  const { canvas, ctx } = canvasOf(W, H);
+  const baseY = 130;
+  // Lintel and upper wall
+  stoneFace(ctx, 8, 10, 82, 28, { seed: 2131, blockW: 15, blockH: 9, moss: 0.3, lit: 'top' });
+  ctx.clearRect(8, 10, 14, 8);
+  ctx.clearRect(76, 10, 14, 10);
+  carvedBand(ctx, 14, 20, 70, 12, 2132, 'spiral');
+  // Columns
+  stoneFace(ctx, 8, 34, 20, 92, { seed: 2133, blockW: 10, blockH: 12, moss: 0.22, lit: 'left', shadeSide: 'right' });
+  stoneFace(ctx, 70, 34, 20, 92, { seed: 2134, blockW: 10, blockH: 12, moss: 0.28, lit: 'left', shadeSide: 'right' });
+  // Capitals and bases
+  for (const cx of [6, 68]) {
+    rect(ctx, cx, 34, 24, 6, P.ruinStoneLight);
+    rect(ctx, cx, 34, 24, 2, P.ruinStoneHi);
+    rect(ctx, cx, 39, 24, 2, P.ruinStoneDeep);
+    rect(ctx, cx - 2, 112, 28, 6, P.ruinStoneMid);
+    rect(ctx, cx - 2, 112, 28, 2, P.ruinStoneLight);
+    rect(ctx, cx - 1, 118, 26, 6, P.ruinStoneShade);
+  }
+  // Arch shoulders
+  fillPoly(
+    ctx,
+    [
+      [28, 44],
+      [34, 34],
+      [64, 34],
+      [70, 44],
+      [64, 48],
+      [34, 48],
+    ],
+    P.ruinStoneLight,
+  );
+  rect(ctx, 34, 34, 30, 3, P.ruinStoneHi);
+  // Dark recess with an urn on a pedestal
+  fillPoly(
+    ctx,
+    [
+      [28, 118],
+      [28, 58],
+      [32, 48],
+      [42, 42],
+      [56, 42],
+      [66, 48],
+      [70, 58],
+      [70, 118],
+    ],
+    '#14201e',
+  );
+  fillPoly(
+    ctx,
+    [
+      [28, 118],
+      [28, 58],
+      [31, 50],
+      [35, 48],
+      [35, 118],
+    ],
+    '#0c1514',
+  );
+  rect(ctx, 40, 86, 18, 6, P.ruinStoneMid);
+  rect(ctx, 40, 86, 18, 2, P.ruinStoneLight);
+  rect(ctx, 44, 92, 10, 14, P.ruinStoneShade);
+  rect(ctx, 44, 92, 3, 14, P.ruinStoneLight);
+  fillPoly(
+    ctx,
+    [
+      [42, 82],
+      [46, 70],
+      [52, 68],
+      [58, 70],
+      [62, 82],
+    ],
+    P.ruinStoneMid,
+  );
+  rect(ctx, 45, 74, 3, 8, P.ruinStoneLight);
+  // Sill
+  rect(ctx, 24, 118, 50, 4, P.ruinStoneLight);
+  rect(ctx, 24, 118, 50, 1, P.ruinStoneHi);
+  mossDrape(ctx, 14, 9, 32, 2135, 12);
+  mossDrape(ctx, 58, 10, 26, 2136, 9);
+  hangingVine(ctx, 30, 44, 30, 7.1);
+  hangingVine(ctx, 66, 46, 34, 8.3);
+  fern(ctx, 12, baseY, 15, 2137, true);
+  broadLeafPlant(ctx, 84, baseY, 13, 2138);
+  grassTuft(ctx, 50, baseY, 7, 2139);
+  return { id: 'ruinNiche', canvas, w: W, h: H, worldWidth: 4.2 };
+}
+
+function buildBrokenColumn(): RuinAsset {
+  const W = 46;
+  const H = 132;
+  const { canvas, ctx } = canvasOf(W, H);
+  const baseY = 128;
+  // Stepped base
+  stoneFace(ctx, 4, 108, 38, 18, { seed: 2151, blockW: 12, blockH: 8, moss: 0.35, lit: 'top' });
+  rect(ctx, 4, 108, 38, 2, P.ruinStoneHi);
+  rect(ctx, 8, 102, 30, 6, P.ruinStoneMid);
+  rect(ctx, 8, 102, 30, 2, P.ruinStoneLight);
+  // Fluted shaft
+  const shaftX = 11;
+  const shaftW = 24;
+  rect(ctx, shaftX, 26, shaftW, 78, P.ruinStoneLight);
+  for (let x = shaftX + 2; x < shaftX + shaftW - 1; x += 5) {
+    rect(ctx, x, 26, 2, 78, P.ruinStoneShade);
+    rect(ctx, x + 2, 26, 1, 78, P.ruinStoneHi);
+  }
+  rect(ctx, shaftX, 26, 3, 78, P.ruinStoneHi);
+  rect(ctx, shaftX + shaftW - 3, 26, 3, 78, P.ruinStoneShade);
+  for (let y = 48; y < 104; y += 18) {
+    rect(ctx, shaftX, y, shaftW, 2, P.ruinStoneDeep);
+    rect(ctx, shaftX, y + 2, shaftW, 1, P.ruinStoneLight);
+  }
+  // Broken top chunks
+  fillPoly(
+    ctx,
+    [
+      [11, 28],
+      [14, 16],
+      [21, 12],
+      [26, 20],
+      [33, 14],
+      [35, 28],
+    ],
+    P.ruinStoneLight,
+  );
+  line(ctx, 14, 16, 21, 12, P.ruinStoneHi, 2);
+  line(ctx, 26, 20, 33, 14, P.ruinStoneHi, 1);
+  rect(ctx, 18, 26, 12, 4, P.ruinStoneShade);
+  // Moss and vines
+  for (const [mx, my, mw] of [
+    [12, 58, 8],
+    [22, 78, 10],
+    [14, 96, 7],
+  ] as Array<[number, number, number]>) {
+    rect(ctx, mx, my, mw, 3, P.ruinStoneMoss);
+    rect(ctx, mx + 1, my - 1, Math.max(2, mw - 3), 2, P.ruinStoneMossLight);
+  }
+  hangingVine(ctx, 32, 30, 42, 9.2);
+  hangingVine(ctx, 14, 36, 22, 9.8);
+  fern(ctx, 8, baseY, 14, 2152, true);
+  fern(ctx, 38, baseY, 13, 2153);
+  grassTuft(ctx, 24, baseY, 7, 2154);
+  return { id: 'brokenColumn', canvas, w: W, h: H, worldWidth: 2.6 };
+}
+
+function buildRootTangle(): RuinAsset {
+  // Top anchored: the root mass attaches along the top edge and hangs down.
+  const W = 128;
+  const H = 92;
+  const { canvas, ctx } = canvasOf(W, H);
+  // Thick root crown along the top.
+  fillPoly(
+    ctx,
+    [
+      [6, 0],
+      [122, 0],
+      [118, 12],
+      [104, 18],
+      [88, 12],
+      [72, 20],
+      [56, 12],
+      [38, 19],
+      [22, 12],
+      [10, 15],
+    ],
+    P.ruinTrunkDark,
+  );
+  fillPoly(
+    ctx,
+    [
+      [12, 0],
+      [116, 0],
+      [110, 9],
+      [90, 11],
+      [70, 8],
+      [48, 11],
+      [28, 8],
+      [16, 10],
+    ],
+    P.ruinTrunk,
+  );
+  line(ctx, 18, 3, 108, 3, P.ruinTrunkLight, 2);
+  rootStrand(ctx, 20, 8, 10, 68, -8, 4);
+  rootStrand(ctx, 40, 8, 34, 82, 5, 5);
+  rootStrand(ctx, 62, 8, 58, 56, -4, 4);
+  rootStrand(ctx, 80, 8, 88, 86, 8, 5);
+  rootStrand(ctx, 100, 8, 116, 62, 6, 4);
+  rootStrand(ctx, 52, 10, 74, 70, 6, 3);
+  canopyCluster(ctx, 26, 10, 22, 12, 2161);
+  canopyCluster(ctx, 100, 10, 24, 13, 2162);
+  canopyCluster(ctx, 66, 6, 18, 9, 2163);
+  hangingVine(ctx, 24, 14, 46, 10.2);
+  hangingVine(ctx, 72, 15, 54, 10.7);
+  hangingVine(ctx, 110, 14, 38, 11.3);
+  for (let k = 0; k < 8; k++) {
+    const lx = 12 + hash2(k, 2165) * 104;
+    const ly = 14 + hash2(k, 2166) * 48;
+    px(ctx, lx, ly, P.ruinVineLight);
+  }
+  return { id: 'rootTangle', canvas, w: W, h: H, worldWidth: 6.4 };
+}
+
+function buildFernShelf(): RuinAsset {
+  const W = 116;
+  const H = 74;
+  const { canvas, ctx } = canvasOf(W, H);
+  const baseY = 70;
+  rect(ctx, 8, baseY - 5, 100, 5, P.ruinLeafDeep);
+  rock(ctx, 42, baseY, 60, 28, 2171, 0.85);
+  rock(ctx, 86, baseY, 44, 24, 2172, 0.75);
+  rock(ctx, 12, baseY, 24, 15, 2173, 0.6);
+  fern(ctx, 20, baseY, 25, 2174, true);
+  broadLeafPlant(ctx, 36, baseY, 23, 2175);
+  fern(ctx, 58, baseY, 28, 2176);
+  broadLeafPlant(ctx, 78, baseY, 25, 2177);
+  fern(ctx, 98, baseY, 24, 2178, true);
+  hangingVine(ctx, 26, baseY - 4, 20, 12.1);
+  hangingVine(ctx, 70, baseY - 5, 24, 12.5);
+  grassTuft(ctx, 12, baseY, 9, 2179);
+  grassTuft(ctx, 106, baseY, 8, 2180);
+  return { id: 'fernShelf', canvas, w: W, h: H, worldWidth: 5.0 };
+}
+
+function buildHangingCanopy(): RuinAsset {
+  // Top anchored: branches grip the top edge and leaf masses hang below.
+  const W = 176;
+  const H = 116;
+  const { canvas, ctx } = canvasOf(W, H);
+  // Upper branch band
+  rootStrand(ctx, 8, 6, 168, 8, 0, 5);
+  rootStrand(ctx, 40, 8, 92, 20, 10, 4);
+  rootStrand(ctx, 130, 8, 86, 22, -10, 4);
+  canopyCluster(ctx, 44, 22, 38, 24, 2191);
+  canopyCluster(ctx, 132, 22, 40, 25, 2192);
+  canopyCluster(ctx, 88, 14, 34, 18, 2193);
+  canopyCluster(ctx, 34, 46, 26, 18, 2194);
+  canopyCluster(ctx, 142, 48, 26, 19, 2195);
+  canopyCluster(ctx, 86, 52, 24, 16, 2196);
+  leafSpray(ctx, 24, 40, 30, 2197);
+  leafSpray(ctx, 152, 42, 30, 2198);
+  hangingVine(ctx, 24, 30, 54, 13.2);
+  hangingVine(ctx, 66, 36, 62, 13.8);
+  hangingVine(ctx, 104, 34, 58, 14.4);
+  hangingVine(ctx, 146, 30, 50, 15.1);
+  // Trim the bottom so the drape has an irregular tip edge.
+  ctx.clearRect(0, 102, W, 14);
+  for (let k = 0; k < 10; k++) {
+    const lx = 10 + hash2(k, 2199) * 156;
+    const ly = 66 + hash2(k, 2200) * 30;
+    rect(ctx, lx, ly, 3, 3, P.ruinLeafLight);
+    px(ctx, lx, ly - 1, P.ruinLeafHi);
+  }
+  return { id: 'hangingCanopy', canvas, w: W, h: H, worldWidth: 9.2 };
+}
+
+function buildRockSpire(): RuinAsset {
+  const W = 80;
+  const H = 164;
+  const { canvas, ctx } = canvasOf(W, H);
+  const baseY = 160;
+  rect(ctx, 6, baseY - 4, 68, 4, P.ruinLeafDeep);
+  rock(ctx, 40, baseY, 68, 50, 2211, 0.85);
+  rock(ctx, 36, baseY - 44, 48, 44, 2212, 0.7);
+  rock(ctx, 42, baseY - 80, 34, 40, 2213, 0.6);
+  rock(ctx, 36, baseY - 110, 24, 34, 2214, 0.5);
+  rock(ctx, 41, baseY - 130, 15, 22, 2215, 0.35);
+  // Moss shelves and a crown of ferns.
+  for (const [mx, my, mw] of [
+    [18, 104, 18],
+    [40, 88, 16],
+    [28, 62, 14],
+    [48, 48, 12],
+  ] as Array<[number, number, number]>) {
+    rect(ctx, mx, my, mw, 3, P.ruinStoneMoss);
+    rect(ctx, mx + 2, my - 1, Math.max(3, mw - 5), 2, P.ruinStoneMossLight);
+  }
+  fern(ctx, 34, baseY - 128, 15, 2216);
+  fern(ctx, 10, baseY, 18, 2217, true);
+  broadLeafPlant(ctx, 68, baseY, 16, 2218);
+  grassTuft(ctx, 30, baseY, 8, 2219);
+  hangingVine(ctx, 22, 104, 28, 16.2);
+  hangingVine(ctx, 56, 90, 22, 16.8);
+  return { id: 'rockSpire', canvas, w: W, h: H, worldWidth: 4.0 };
+}
+
 let cachedAssets: Record<RuinAssetId, RuinAsset> | null = null;
 
 export function getRuinAssets(): Record<RuinAssetId, RuinAsset> {
@@ -1432,6 +1869,14 @@ export function getRuinAssets(): Record<RuinAssetId, RuinAsset> {
     edgeGrass: buildEdgeGrass(),
     edgePalm: buildEdgePalm(),
     edgeLog: buildEdgeLog(),
+    wallRelief: buildWallRelief(),
+    guardianHead: buildGuardianHead(),
+    ruinNiche: buildRuinNiche(),
+    brokenColumn: buildBrokenColumn(),
+    rootTangle: buildRootTangle(),
+    fernShelf: buildFernShelf(),
+    hangingCanopy: buildHangingCanopy(),
+    rockSpire: buildRockSpire(),
     foreground: {
       id: 'foreground',
       canvas: fg,

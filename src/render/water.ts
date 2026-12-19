@@ -1,7 +1,8 @@
 import { PALETTE as P, hash2, mixHex } from '../art/palette';
 import { rect, type Ctx } from '../art/pixel';
 import type { ZoneBlend, Track } from '../game/track';
-import { BRIDGE_CENTER_S, BRIDGE_HALF_LEN } from './depthConfig';
+import { BRIDGE_CENTER_S, BRIDGE_HALF_LEN, bankWallLatAt } from './depthConfig';
+import { inGallery } from './sceneryBeats';
 import type { RenderView } from './depth';
 import type { RenderModel } from './model';
 import { buildWaterProfile, solveRowFromProfile, type Camera } from './projection';
@@ -150,11 +151,12 @@ function clamp(value: number, min: number, max: number): number {
 
 /** Curved visual water edge in lateral units. Always at or outside the gameplay bank (1.0). */
 export function shoreLat(s: number, side: number): number {
-  return (
+  const raw =
     1.045 +
     0.065 * (0.5 + 0.5 * Math.sin(s * 0.034 + side * 1.3)) +
-    0.035 * Math.sin(s * 0.089 + side * 2.1 + 0.7)
-  );
+    0.035 * Math.sin(s * 0.089 + side * 2.1 + 0.7);
+  const wall = bankWallLatAt(s, side < 0 ? -1 : 1);
+  return Math.min(raw, wall - 0.03);
 }
 
 function bandRect(
@@ -289,6 +291,8 @@ export function drawWater(
     const centerX = row.centerX;
     const zone = resolvePalette(track.zoneBlendAt(s));
     const hazeT = clamp((dz - 26) / 150, 0, 0.85);
+    const tunnelTint = view.depth && inGallery(s) ? 0.42 : 0;
+    const tint = (c: string): string => (tunnelTint > 0 ? mix(c, '#0e3344', tunnelTint) : c);
 
     const sLatL = shoreLat(s, -1);
     const sLatR = shoreLat(s, 1);
@@ -316,22 +320,22 @@ export function drawWater(
       0.55 * Math.sin(s * 0.25 - time * 0.8 + 1.7) +
       0.28 * Math.sin(s * 0.58 + time * 2.0 + y * 0.19);
     const tone = wave > 0.82 ? zone.bright : wave > 0.1 ? zone.light : wave > -0.68 ? zone.mid : zone.base;
-    rect(ctx, xa, y, span, 1, mix(tone, zone.waterHaze, hazeT));
+    rect(ctx, xa, y, span, 1, tint(mix(tone, zone.waterHaze, hazeT)));
 
     // Darker water near the banks and a brighter center lane for depth.
     const sideW = Math.max(2, Math.round(span * 0.17));
     if (span > 14) {
       const sideCol = mix(mix(zone.deep, zone.base, 0.42), zone.waterHaze, hazeT);
       const edgeCol = mix(mix(zone.deep, zone.base, 0.12), zone.waterHaze, hazeT);
-      rect(ctx, xa, y, sideW, 1, sideCol);
-      rect(ctx, xa, y, Math.max(1, Math.round(sideW * 0.42)), 1, edgeCol);
-      rect(ctx, xb - sideW + 1, y, sideW, 1, sideCol);
-      rect(ctx, xb - Math.round(sideW * 0.42) + 1, y, Math.round(sideW * 0.42), 1, edgeCol);
+      rect(ctx, xa, y, sideW, 1, tint(sideCol));
+      rect(ctx, xa, y, Math.max(1, Math.round(sideW * 0.42)), 1, tint(edgeCol));
+      rect(ctx, xb - sideW + 1, y, sideW, 1, tint(sideCol));
+      rect(ctx, xb - Math.round(sideW * 0.42) + 1, y, Math.round(sideW * 0.42), 1, tint(edgeCol));
       // Clean two pixel transition strips into the center lane.
       const transition = mix(zone.mid, zone.deep, 0.38);
       if (xa + sideW + 2 < xb - sideW) {
-        rect(ctx, xa + sideW, y, 2, 1, mix(transition, zone.waterHaze, hazeT));
-        rect(ctx, xb - sideW - 1, y, 2, 1, mix(transition, zone.waterHaze, hazeT));
+        rect(ctx, xa + sideW, y, 2, 1, tint(mix(transition, zone.waterHaze, hazeT)));
+        rect(ctx, xb - sideW - 1, y, 2, 1, tint(mix(transition, zone.waterHaze, hazeT)));
       }
     }
 
@@ -355,8 +359,8 @@ export function drawWater(
         const start = clamp(cxr - Math.floor(len / 2), xa + 1, xb - len);
         if (start + len > xb) continue;
         const color = h2 > 0.72 ? zone.sparkle : h2 > 0.42 ? zone.bright : zone.light;
-        rect(ctx, start, y, len, 1, mix(color, zone.waterHaze, hazeT * 0.85));
-        if (h2 > 0.84 && len > 5) rect(ctx, start + 2, y, Math.max(1, len - 6), 1, mix(zone.sparkle, zone.waterHaze, hazeT * 0.7));
+        rect(ctx, start, y, len, 1, tint(mix(color, zone.waterHaze, hazeT * 0.85)));
+        if (h2 > 0.84 && len > 5) rect(ctx, start + 2, y, Math.max(1, len - 6), 1, tint(mix(zone.sparkle, zone.waterHaze, hazeT * 0.7)));
       }
     }
 

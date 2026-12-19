@@ -8,6 +8,8 @@ The player races a ghost rival named `VECTORUNIT_RALF` with a target time of `1:
 
 The current depth pass adds a visual crest with camera pitch and roll. All of Temple Landing has tall banks on both sides. A `14 m` cliff rises above the eye line on the right near the start. `10.5 m` cliff abutments hold both ends of the broken bridge. The pass also adds a raised left-bank terrace, one projected temple, a right-bank staircase, a drain outlet with a cascade, a world-space wake trail, a boat shadow, and wall and pier reflections. Scenery cards on the banks sit at the local terrain height. Bank filler cards run every `~13 m` on alternating sides, including terrace tops and cliff tops. Stone and cliff faces use clean flat blocks, fern tufts, and ragged vine curtains. Water glints and reflections use broad shapes with no single-pixel speckle.
 
+The Hydro Thunder-style scenery pass reworks Temple Landing. The camera has a narrower field of view and a lower eye height. The canal runs through a tight canyon with high cliffs, carved wall props, hanging vines, and waterfalls. Overhead set pieces include a gateway arch, the bridge, two aqueduct arches, and a giant guardian gate. A covered rock gallery from `s = 1270` to `1410` has stone rib frames, a curved roof, open skylights, hanging roots, and a waterfall inside. Layered props fill the banks: wall reliefs and niches on cliff faces, ferns and canopy boughs on the rim, and rock spires and broken columns at the waterline. Large canopy boughs sweep over the boat at set points. The track line, physics, gates, barrels, and ghost time do not change.
+
 Play the live game at [kwamedelafox.github.io/tidebreaker](https://kwamedelafox.github.io/tidebreaker/).
 
 ## Run the Game
@@ -67,9 +69,9 @@ GitHub Pages requires a public repository on the GitHub Free plan. A private rep
 - Canvas: the game fills the browser window. The base logical canvas is 640×360. The renderer scales by whole device-pixel factors and adds logical rows or columns on wider or taller windows. Pixels stay square and equal in size.
 - Simulation: 60 fixed updates per second. Rendering uses `requestAnimationFrame`.
 - Graphics: all sprites, ruins, scene cards, backdrops, water, gates, HUD icons, and effects use original pixel data and drawing functions in `src/art/` and `src/render/`. The reference screenshots are visual guides only. The ruins look uses a pixel-art stamp kit, scene cards, a layered parallax backdrop, curved shorelines, and shoreline detail pieces.
-- Depth pilot: `src/render/depth.ts` handles elevation, camera pitch, roll, and crest visibility. `src/render/terrain.ts`, `architecture.ts`, `spans.ts`, and `terrainTex.ts` draw projected stone geometry. `src/render/wake.ts` draws the wake trail from track samples.
+- Depth pilot: `src/render/depth.ts` handles elevation, camera pitch, roll, and crest visibility. `src/render/terrain.ts`, `architecture.ts`, `spans.ts`, `gallery.ts`, `waterfall.ts`, and `terrainTex.ts` draw projected stone geometry and water features. `src/render/sceneryBeats.ts` holds the set piece and prop data. `src/render/wake.ts` draws the wake trail from track samples.
 - Audio: all engine, water, effect, and music sounds use the Web Audio API in `src/audio/audio.ts`. No audio files are used.
-- Tests: 41 Vitest tests cover timing, gates, barrels, banks, boosts, ghost pace, race results, best-time storage, game phases, scenery layout, elevation bounds, camera limits, crest occlusion, cliff beats, bridge abutments, wall pinching, and bank terrain slices.
+- Tests: 45 Vitest tests cover timing, gates, barrels, banks, boosts, ghost pace, race results, best-time storage, game phases, scenery layout, elevation bounds, camera limits, crest occlusion, cliff beats, bridge abutments, wall pinching, bank terrain slices, overhead span clearance, gallery clearance, layered props, and waterfalls.
 
 ### Project Layout
 
@@ -79,13 +81,13 @@ src/
   core/                Fixed-step loop, keyboard input, storage
   game/                Track, physics, race rules, ghost pacer, phase machine
   art/                 Palette, pixel helpers, ruins kit, scene cards, sprites, backdrop
-  render/              Viewport, depth, projection, water, scenery, plan, terrain, architecture, spans, wake, objects, boat, effects, HUD, font
+  render/              Viewport, depth, projection, water, scenery, plan, beats, terrain, architecture, spans, gallery, waterfall, wake, objects, boat, effects, HUD, font
   audio/               Web Audio engine, effects, and music loop
   dev/artBoard.ts      Development-only art preview board
 tests/
   race.test.ts         Game logic and pace tests
   scenery.test.ts      Scenery placement and landmark tests
-  depth.test.ts        Elevation, camera, crest, bank, and geometry tests
+  depth.test.ts        Elevation, camera, crest, bank, set piece, and geometry tests
 ```
 
 ### Development Hook
@@ -105,6 +107,7 @@ __game.snapshot()
 __game.freeze(true)
 __game.setProfiling(true)
 __game.profile()
+__game.tick(1)          # advance update and render without animation frames
 __game.snapshot()
 ```
 

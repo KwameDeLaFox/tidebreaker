@@ -158,11 +158,12 @@ function drawMossCap(
       const len = Math.max(3, Math.min(46, Math.round((0.8 + sh * 2.2) * pxPerM)));
       const sway = sh > 0.62 ? 1 : 0;
       const startY = topPx + cap;
-      for (let j = 0; j < len; j++) {
-        if (j > 5 && (j + strandSeed) % 7 === 0) continue;
+      for (let j = 0; j < len; j += 4) {
+        if (j > 6 && (j + strandSeed) % 12 === 6) continue;
+        const segLen = Math.min(4, len - j);
         const vx = x + (j > 4 && sway === 1 ? 1 : 0);
-        const col = j % 5 === 0 ? style.mossHi : j % 3 === 0 ? style.moss : P.ruinLeafMid;
-        px(ctx, vx, startY + j, col);
+        const col = j % 8 === 0 ? style.mossHi : j % 4 === 0 ? style.moss : P.ruinLeafMid;
+        rect(ctx, vx, startY + j, 1, segLen, col);
       }
     }
   }
@@ -297,27 +298,22 @@ export function paintStoneColumn(
     const wetH = opts.wetBase ? 0.62 : 0;
     const bodyTop = spanH - 0.16;
     const pattern = [1.5, 1.15, 1.85, 1.3, 1.65, 1.45];
-    const rows: Array<{ h1: number; h0: number; rowIdx: number }> = [];
     let cursor = wetH;
-    let rIdx = 0;
+    let rowIdx = 0;
     while (cursor < bodyTop - 0.01) {
       const h0 = cursor;
-      const h1 = Math.min(bodyTop, h0 + pattern[rIdx % pattern.length]);
-      rows.push({ h1, h0, rowIdx: rIdx });
+      const h1 = Math.min(bodyTop, h0 + pattern[rowIdx % pattern.length]);
       cursor = h1;
-      rIdx += 1;
-    }
-    for (const row of rows) {
-      const yt = Math.max(topPx, toY(opts.hBottom + row.h1));
-      const yb = Math.min(botPx, toY(opts.hBottom + row.h0));
-      if (yb <= yt) continue;
-      const rowBlockW = 2.4 + ((row.rowIdx * 7) % 3) * 0.55;
-      const offset = (row.rowIdx % 2) * 0.5 * rowBlockW + opts.seed * 0.29;
-      const bx = opts.coord + offset;
-      const blockIdx = Math.floor(bx / rowBlockW);
-      const local = bx - blockIdx * rowBlockW;
-      const region = hash(Math.floor(blockIdx / 2) + opts.seed, Math.floor(row.rowIdx / 2) + 9);
-      const r = hash(blockIdx * 3 + opts.seed, row.rowIdx * 7 + 2);
+      const yt = Math.max(topPx, toY(opts.hBottom + h1));
+      const yb = Math.min(botPx, toY(opts.hBottom + h0));
+      if (yb > yt) {
+        const rowBlockW = 2.4 + ((rowIdx * 7) % 3) * 0.55;
+        const offset = (rowIdx % 2) * 0.5 * rowBlockW + opts.seed * 0.29;
+        const bx = opts.coord + offset;
+        const blockIdx = Math.floor(bx / rowBlockW);
+        const local = bx - blockIdx * rowBlockW;
+        const region = hash(Math.floor(blockIdx / 2) + opts.seed, Math.floor(rowIdx / 2) + 9);
+        const r = hash(blockIdx * 3 + opts.seed, rowIdx * 7 + 2);
       let tone: string;
       if (region < 0.24) tone = style.courses[2];
       else if (region < 0.8) tone = style.courses[1];
@@ -325,29 +321,27 @@ export function paintStoneColumn(
       if (r > 0.86) tone = style.courses[3];
       if (r < 0.07) tone = style.courses[0];
 
-      let col = tone;
-      const edgeR = local > rowBlockW - 0.13;
-      const fissure = edgeR && hash(blockIdx + opts.seed + 5, row.rowIdx + 3) > 0.44;
-      if (fissure) col = style.seam;
-      else if (local < 0.09 && hash(blockIdx + opts.seed + 7, row.rowIdx + 5) > 0.5) {
-        col = region < 0.24 ? style.courses[2] : style.corniceHi;
-      }
-      // Deep cracks inside shadowed blocks.
-      if (region < 0.24 && local > rowBlockW * 0.4 && local < rowBlockW * 0.4 + 0.16) {
-        col = style.seam;
-      }
-      // Long vertical fissures cross several strata.
-      const crackPos = (((opts.coord + opts.seed * 0.7) % 13) + 13) % 13;
-      if (crackPos < 0.085) col = style.seam;
-      rect(ctx, x, yt, colW, yb - yt, col);
-      if (yb - yt >= 3) {
-        if (fissure || col === style.seam) {
-          // keep deep seam
-        } else if (r > 0.5) {
-          px(ctx, x, yt, region < 0.24 ? style.cornice : style.corniceHi);
+        let col = tone;
+        const edgeR = local > rowBlockW - 0.13;
+        const fissure = edgeR && hash(blockIdx + opts.seed + 5, rowIdx + 3) > 0.44;
+        if (fissure) col = style.seam;
+        else if (local < 0.09 && hash(blockIdx + opts.seed + 7, rowIdx + 5) > 0.5) {
+          col = region < 0.24 ? style.courses[2] : style.corniceHi;
         }
-        px(ctx, x, yb - 1, style.seam);
+        if (region < 0.24 && local > rowBlockW * 0.4 && local < rowBlockW * 0.4 + 0.16) {
+          col = style.seam;
+        }
+        const crackPos = (((opts.coord + opts.seed * 0.7) % 13) + 13) % 13;
+        if (crackPos < 0.085) col = style.seam;
+        rect(ctx, x, yt, colW, yb - yt, col);
+        if (yb - yt >= 3) {
+          if (!fissure && col !== style.seam && r > 0.5) {
+            px(ctx, x, yt, region < 0.24 ? style.cornice : style.corniceHi);
+          }
+          px(ctx, x, yb - 1, style.seam);
+        }
       }
+      rowIdx += 1;
     }
     // Fern and moss tufts grow from ledges across the rock face.
     const tuftW = 3.6;

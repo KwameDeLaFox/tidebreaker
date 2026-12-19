@@ -50,7 +50,7 @@ export const PILOT_END_U = 0.27;
 export const PILOT_END_S = toS(PILOT_END_U);
 export const BANK_WALL_LAT = 1.26;
 export const BANK_LEFT_WALL_LAT = 1.3;
-export const BANK_CLIFF_WALL_LAT = 1.17;
+export const BANK_CLIFF_WALL_LAT = 1.1;
 export const BANK_OUTER_LAT = 2.28;
 export const START_CLIFF_HEIGHT = 14.0;
 export const BRIDGE_ABUTMENT_HEIGHT = 10.5;
@@ -96,6 +96,7 @@ interface CliffBeat {
 // Tall bank beats that rise above the camera eye line: one cliff near the start
 // on the right bank and one abutment cliff at each end of the bridge on both banks.
 const CLIFF_BEATS: CliffBeat[] = [
+  // River Gateway right cliff.
   {
     side: 1,
     s0: 96,
@@ -105,6 +106,27 @@ const CLIFF_BEATS: CliffBeat[] = [
     height: START_CLIFF_HEIGHT,
     wallLat: BANK_CLIFF_WALL_LAT,
   },
+  // River Gateway left ruin cliff.
+  {
+    side: -1,
+    s0: 138,
+    sPeak0: 170,
+    sPeak1: 300,
+    s1: 336,
+    height: 11.0,
+    wallLat: BANK_CLIFF_WALL_LAT,
+  },
+  // Temple Precinct right facade wall.
+  {
+    side: 1,
+    s0: 532,
+    sPeak0: 556,
+    sPeak1: 676,
+    s1: 700,
+    height: 7.5,
+    wallLat: 1.16,
+  },
+  // Bridge abutments.
   {
     side: -1,
     s0: 724,
@@ -122,6 +144,73 @@ const CLIFF_BEATS: CliffBeat[] = [
     s1: 820,
     height: BRIDGE_ABUTMENT_HEIGHT,
     wallLat: BANK_WALL_LAT,
+  },
+  // Quay and Cascades left rock terrace.
+  {
+    side: -1,
+    s0: 876,
+    sPeak0: 900,
+    sPeak1: 1150,
+    s1: 1184,
+    height: 7.0,
+    wallLat: 1.15,
+  },
+  // Cave Gallery canyon walls.
+  {
+    side: -1,
+    s0: 1252,
+    sPeak0: 1274,
+    sPeak1: 1410,
+    s1: 1432,
+    height: 8.6,
+    wallLat: 1.09,
+  },
+  {
+    side: 1,
+    s0: 1252,
+    sPeak0: 1274,
+    sPeak1: 1410,
+    s1: 1432,
+    height: 8.6,
+    wallLat: 1.09,
+  },
+  // Aqueduct Run canyons.
+  {
+    side: -1,
+    s0: 1460,
+    sPeak0: 1486,
+    sPeak1: 1720,
+    s1: 1748,
+    height: 8.0,
+    wallLat: 1.14,
+  },
+  {
+    side: 1,
+    s0: 1490,
+    sPeak0: 1516,
+    sPeak1: 1700,
+    s1: 1728,
+    height: 9.0,
+    wallLat: 1.14,
+  },
+  // Jungle Gate cliffs.
+  {
+    side: -1,
+    s0: 1800,
+    sPeak0: 1826,
+    sPeak1: 1878,
+    s1: 1910,
+    height: 9.5,
+    wallLat: 1.13,
+  },
+  {
+    side: 1,
+    s0: 1804,
+    sPeak0: 1830,
+    sPeak1: 1884,
+    s1: 1912,
+    height: 11.0,
+    wallLat: 1.12,
   },
 ];
 

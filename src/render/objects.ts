@@ -7,8 +7,6 @@ import { drawTemple } from './architecture';
 import { drawGhostBoat } from './boat';
 import { crestClipY, crestMinR, type RenderView } from './depth';
 import {
-  BRIDGE_CENTER_S,
-  BRIDGE_HALF_LEN,
   TEMPLE_CENTER_S,
   TEMPLE_HALF_LEN,
   TERRACE_SLICE_S,
@@ -28,7 +26,19 @@ import {
   type Camera,
 } from './projection';
 import { getSceneryPlan } from './sceneryPlan';
-import { drawBridgeWorld } from './spans';
+import { drawGalleryFrame, galleryFrameItems } from './gallery';
+import { drawSpanWorld } from './spans';
+import { drawWaterfall } from './waterfall';
+import {
+  LIP_PROPS,
+  OVERHEAD_SPANS,
+  WATERFALLS,
+  WALL_PROPS,
+  WATERLINE_PROPS,
+  propLat,
+  type PropSpec,
+} from './sceneryBeats';
+import type { OverheadSpanSpec } from './sceneryBeats';
 import {
   bankSliceItems,
   drawBankSlice,
@@ -43,14 +53,16 @@ const FINISH_EXTRA = 0.14;
 const GHOST_MIN_DZ = 5.2;
 
 type DrawItem =
-  | { kind: 'card'; s: number; lat: number; flip: boolean; asset: RuinAssetId; baseHeight: number }
+  | { kind: 'card'; s: number; lat: number; flip: boolean; asset: RuinAssetId; baseHeight: number; scale?: number }
   | { kind: 'barrel'; s: number; lat: number; index: number }
   | { kind: 'gate'; s: number; lat: number; index: number; span: number }
   | { kind: 'ghost'; s: number; lat: number }
   | { kind: 'finish'; s: number; lat: number }
   | { kind: 'terrace'; s: number; s0: number; s1: number }
   | { kind: 'bank'; s: number; s0: number; s1: number; side: -1 | 1 }
-  | { kind: 'bridge'; s: number }
+  | { kind: 'span'; s: number; spec: OverheadSpanSpec }
+  | { kind: 'galleryFrame'; s: number; frameS: number }
+  | { kind: 'waterfall'; s: number; index: number }
   | { kind: 'temple'; s: number };
 
 function circleHalf(radius: number, dy: number): number {
@@ -412,7 +424,7 @@ function drawCardItem(
 ): void {
   const p = project(view, cam, model.session.track, bendProfile, item.s, item.lat, item.baseHeight);
   if (!p) return;
-  const width = asset.worldWidth * p.scale;
+  const width = asset.worldWidth * (item.scale ?? 1) * p.scale;
   if (width < 3) return;
   const height = width * (asset.h / asset.w);
   const baseY = Math.round(p.y + Math.min(10, width * 0.025));
@@ -541,11 +553,52 @@ export function drawObjects(
     for (const slice of terraceSliceItems(camS, TERRACE_SLICE_S)) {
       items.push({ kind: 'terrace', s: slice.s, s0: slice.s0, s1: slice.s1 });
     }
-    const bS0 = BRIDGE_CENTER_S - BRIDGE_HALF_LEN;
-    const bS1 = BRIDGE_CENTER_S + BRIDGE_HALF_LEN;
-    if (bS1 > camS + 0.9 && bS0 < camS + FAR_DIST) {
-      items.push({ kind: 'bridge', s: bS1 });
+    for (const spec of OVERHEAD_SPANS) {
+      const s0 = spec.centerS - spec.halfLen;
+      const s1 = spec.centerS + spec.halfLen;
+      if (s1 > camS + 0.9 && s0 < camS + FAR_DIST) {
+        items.push({ kind: 'span', s: s1, spec });
+      }
     }
+    for (const frame of galleryFrameItems(camS, FAR_DIST)) {
+      items.push({ kind: 'galleryFrame', s: frame.s, frameS: frame.frameS });
+    }
+    for (let i = 0; i < WATERFALLS.length; i++) {
+      const wf = WATERFALLS[i];
+      if (wf.s > camS + 0.9 && wf.s <= camS + FAR_DIST) {
+        items.push({ kind: 'waterfall', s: wf.s, index: i });
+      }
+    }
+    const pushProp = (spec: PropSpec): void => {
+      if (spec.s <= camS + 0.8 || spec.s > camS + FAR_DIST) return;
+      const asset = assets[spec.kind];
+      const scale = spec.scale;
+      const worldH = asset.worldWidth * (asset.h / asset.w) * scale;
+      const H = terrainHeightAt(spec.s, spec.side);
+      let baseHeight: number;
+      if (spec.anchor === 'waterline') {
+        baseHeight = 0;
+      } else if (spec.anchor === 'lip') {
+        baseHeight = Math.max(0.1, H - 0.25);
+      } else if (spec.anchor === 'top') {
+        baseHeight = H + 0.1 - worldH;
+      } else {
+        if (H < worldH + 0.4) return;
+        baseHeight = Math.max(0.25, Math.min(H * spec.frac, H - worldH + 0.2));
+      }
+      items.push({
+        kind: 'card',
+        s: spec.s,
+        lat: propLat(spec),
+        flip: spec.flip,
+        asset: spec.kind,
+        baseHeight,
+        scale,
+      });
+    };
+    for (const spec of WALL_PROPS) pushProp(spec);
+    for (const spec of LIP_PROPS) pushProp(spec);
+    for (const spec of WATERLINE_PROPS) pushProp(spec);
     const tS0 = TEMPLE_CENTER_S - TEMPLE_HALF_LEN;
     const tS1 = TEMPLE_CENTER_S + TEMPLE_HALF_LEN;
     if (tS1 > camS + 1.0 && tS0 < camS + FAR_DIST) {
@@ -609,8 +662,14 @@ export function drawObjects(
             model.visualTime,
           );
           break;
-        case 'bridge':
-          drawBridgeWorld(ctx, view, cam, track, bendProfile);
+        case 'span':
+          drawSpanWorld(ctx, view, cam, track, bendProfile, item.spec);
+          break;
+        case 'galleryFrame':
+          drawGalleryFrame(ctx, view, cam, track, bendProfile, item.frameS);
+          break;
+        case 'waterfall':
+          drawWaterfall(ctx, view, cam, track, bendProfile, WATERFALLS[item.index], model.visualTime);
           break;
         case 'temple':
           drawTemple(ctx, view, cam, track, bendProfile);

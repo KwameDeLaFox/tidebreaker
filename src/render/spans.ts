@@ -1,45 +1,33 @@
 import { PALETTE as P } from '../art/palette';
 import { BASE_HALF_WIDTH } from '../game/constants';
-import { fillPoly, px, type Ctx, type Point } from '../art/pixel';
-import {
-  BRIDGE_ARCH_RISE,
-  BRIDGE_ARCH_SPRING,
-  BRIDGE_ARCH_THICKNESS,
-  BRIDGE_CENTER_S,
-  BRIDGE_DECK_BOTTOM,
-  BRIDGE_DECK_TOP,
-  BRIDGE_HALF_LEN,
-  BRIDGE_LEFT_LAT,
-  BRIDGE_PARAPET_TOP,
-  BRIDGE_PIER_INNER_LAT,
-  BRIDGE_RIGHT_LAT,
-} from './depthConfig';
+import { fillPoly, px, rect, type Ctx, type Point } from '../art/pixel';
+import { OVERHEAD_SPANS, type OverheadSpanSpec } from './sceneryBeats';
 import type { RenderView } from './depth';
 import { project, type Camera } from './projection';
 import { paintStoneColumn, type StoneStyle } from './terrainTex';
 import type { Track } from '../game/track';
 
-const BRIDGE_SEED = 71;
-const INNER_LAT = BRIDGE_PIER_INNER_LAT;
-
 function clamp(v: number, a: number, b: number): number {
   return Math.max(a, Math.min(b, v));
 }
 
-/** Opening curve of the surviving arch at a lateral position. */
-function archOpeningHeight(lat: number): number {
-  const a = Math.min(1, Math.abs(lat) / INNER_LAT);
-  const rise = Math.max(0.2, BRIDGE_ARCH_RISE - BRIDGE_ARCH_THICKNESS);
-  return BRIDGE_ARCH_SPRING + rise * Math.sqrt(Math.max(0, 1 - a * a));
+function h01(x: number, y: number): number {
+  let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+/** Opening curve of the arch at a lateral position. */
+function archOpeningHeight(lat: number, spec: OverheadSpanSpec): number {
+  const a = Math.min(1, Math.abs(lat) / spec.pierInnerLat);
+  const rise = Math.max(0.2, spec.archRise - spec.thickness);
+  return spec.archSpring + rise * Math.sqrt(Math.max(0, 1 - a * a));
 }
 
 /** Broken parapet sections across the span. */
-function parapetAt(lat: number): boolean {
-  if (lat >= BRIDGE_LEFT_LAT && lat < -1.32) return true;
-  if (lat >= -1.12 && lat < -0.1) return true;
-  if (lat >= 0.24 && lat < 1.02) return true;
-  if (lat >= 1.38 && lat < 1.62) return true;
-  return false;
+function parapetAt(lat: number, spec: OverheadSpanSpec): boolean {
+  return spec.parapet.some(([a, b]) => lat >= a && lat < b);
 }
 
 interface FacePoints {
@@ -55,36 +43,126 @@ function faceGeometry(
   cam: Camera,
   track: Track,
   bend: Float32Array,
+  spec: OverheadSpanSpec,
   s: number,
 ): FacePoints | null {
-  const pL = project(view, cam, track, bend, s, BRIDGE_LEFT_LAT, 0);
-  const pR = project(view, cam, track, bend, s, BRIDGE_RIGHT_LAT, 0);
+  const pL = project(view, cam, track, bend, s, spec.leftLat, 0);
+  const pR = project(view, cam, track, bend, s, spec.rightLat, 0);
   if (!pL || !pR) return null;
   return {
     xL: pL.x,
     xR: pR.x,
     yBase: pL.y,
     scale: pL.scale,
-    xPerLat: (pR.x - pL.x) / (BRIDGE_RIGHT_LAT - BRIDGE_LEFT_LAT),
+    xPerLat: (pR.x - pL.x) / (spec.rightLat - spec.leftLat),
   };
 }
 
+function latRect(
+  ctx: Ctx,
+  fg: FacePoints,
+  spec: OverheadSpanSpec,
+  latA: number,
+  latB: number,
+  hA: number,
+  hB: number,
+  color: string,
+): void {
+  const xa = fg.xL + (latA - spec.leftLat) * fg.xPerLat;
+  const xb = fg.xL + (latB - spec.leftLat) * fg.xPerLat;
+  const ya = fg.yBase - hB * fg.scale;
+  const yb = fg.yBase - hA * fg.scale;
+  rect(
+    ctx,
+    Math.round(Math.min(xa, xb)),
+    Math.round(Math.min(ya, yb)),
+    Math.max(1, Math.round(Math.abs(xb - xa))),
+    Math.max(1, Math.round(Math.abs(yb - ya))),
+    color,
+  );
+}
+
+function drawGuardianHead(
+  ctx: Ctx,
+  fg: FacePoints,
+  spec: OverheadSpanSpec,
+  s: number,
+): void {
+  if (spec.kind !== 'guardian' || !spec.headHeight) return;
+  const headH = spec.headHeight;
+  const halfLat = 0.86;
+  const baseH = spec.deckTop;
+  const topH = baseH + headH;
+  const cx = fg.xL + (0 - spec.leftLat) * fg.xPerLat;
+  const spanPx = Math.abs(fg.xPerLat) * halfLat;
+  const xStart = Math.floor(cx - spanPx - 4);
+  const xEnd = Math.ceil(cx + spanPx + 4);
+  const signDir = fg.xPerLat >= 0 ? 1 : -1;
+  for (let x = xStart; x <= xEnd; x++) {
+    const lat = ((x - cx) / Math.abs(fg.xPerLat)) * signDir;
+    if (Math.abs(lat) > halfLat) continue;
+    const yTop = fg.yBase - topH * fg.scale;
+    const yBottom = fg.yBase - baseH * fg.scale;
+    const corner = Math.max(0, Math.abs(lat) - (halfLat - 0.28));
+    const cut = (corner / 0.28) * 0.55 * fg.scale;
+    if (cut > 0 && yTop + cut >= yBottom) continue;
+    paintStoneColumn(ctx, x, yTop + cut, yBottom, {
+      coord: lat * BASE_HALF_WIDTH + s * 0.01,
+      hBottom: baseH,
+      hTop: topH,
+      style: 'front',
+      seed: spec.seed + 5,
+      wetBase: false,
+      frieze: false,
+      mossTop: 0.32,
+    });
+  }
+  // Headdress band
+  latRect(ctx, fg, spec, -halfLat, halfLat, topH - 0.42, topH - 0.18, P.ruinStoneLight);
+  latRect(ctx, fg, spec, -halfLat, halfLat, topH - 0.2, topH - 0.12, P.ruinStoneHi);
+  latRect(ctx, fg, spec, -halfLat + 0.12, halfLat - 0.12, topH - 0.62, topH - 0.46, P.ruinStoneShade);
+  // Brow ridge
+  latRect(ctx, fg, spec, -0.72, 0.72, baseH + headH * 0.62, baseH + headH * 0.7, P.ruinStoneHi);
+  latRect(ctx, fg, spec, -0.72, 0.72, baseH + headH * 0.56, baseH + headH * 0.62, P.ruinStoneShade);
+  // Deep eye sockets with a sharp glint
+  for (const sign of [-1, 1]) {
+    const la = sign * 0.38 - 0.16;
+    const lb = sign * 0.38 + 0.16;
+    latRect(ctx, fg, spec, la, lb, baseH + headH * 0.42, baseH + headH * 0.57, '#111b1b');
+    latRect(ctx, fg, spec, Math.min(la, lb) + 0.04, Math.max(la, lb) - 0.04, baseH + headH * 0.52, baseH + headH * 0.56, '#0b1414');
+    const glintA = sign > 0 ? la + 0.03 : lb - 0.08;
+    const glintB = sign > 0 ? la + 0.08 : lb - 0.03;
+    latRect(ctx, fg, spec, glintA, glintB, baseH + headH * 0.47, baseH + headH * 0.5, P.ruinStoneMossLight);
+  }
+  // Nose bridge and nostril shadow
+  latRect(ctx, fg, spec, -0.13, 0.13, baseH + headH * 0.22, baseH + headH * 0.54, P.ruinStoneLight);
+  latRect(ctx, fg, spec, 0.08, 0.13, baseH + headH * 0.22, baseH + headH * 0.54, P.ruinStoneShade);
+  latRect(ctx, fg, spec, -0.2, 0.2, baseH + headH * 0.2, baseH + headH * 0.26, P.ruinStoneShade);
+  // Carved mouth slot
+  latRect(ctx, fg, spec, -0.46, 0.46, baseH + headH * 0.08, baseH + headH * 0.18, '#111b1b');
+  latRect(ctx, fg, spec, -0.5, 0.5, baseH + headH * 0.18, baseH + headH * 0.22, P.ruinStoneHi);
+  // Cheek shadow lines
+  for (const sign of [-1, 1]) {
+    latRect(ctx, fg, spec, sign * 0.62, sign * 0.68, baseH + headH * 0.2, baseH + headH * 0.48, P.ruinStoneShade);
+  }
+}
+
 /**
- * Draws one full bridge face at constant track position s. The arch opening,
- * spandrels, piers, deck, and broken parapet are resolved per pixel column, so
- * the water and gate beyond show through the open arch.
+ * Draws one full span face at constant track position s: arch opening, piers,
+ * deck, broken parapet, vines, and optional head ornament.
  */
-function drawBridgeFace(
+function drawSpanFace(
   ctx: Ctx,
   view: RenderView,
   cam: Camera,
   track: Track,
   bend: Float32Array,
+  spec: OverheadSpanSpec,
   s: number,
   style: StoneStyle,
   seed: number,
 ): void {
-  const fg = faceGeometry(view, cam, track, bend, s);
+  const fg = faceGeometry(view, cam, track, bend, spec, s);
   if (!fg) return;
   const xL = Math.min(fg.xL, fg.xR);
   const xR = Math.max(fg.xL, fg.xR);
@@ -92,114 +170,165 @@ function drawBridgeFace(
   const x0 = Math.max(-2, Math.floor(xL));
   const x1 = Math.min(view.width + 2, Math.ceil(xR));
   const yOf = (h: number): number => fg.yBase - h * fg.scale;
+  const faceW = x1 - x0;
+  const step = faceW > 620 ? 3 : faceW > 380 ? 2 : 1;
 
-  for (let x = x0; x <= x1; x++) {
-    const t = clamp((x - fg.xL) / (fg.xR - fg.xL), 0, 1);
-    const lat = BRIDGE_LEFT_LAT + (BRIDGE_RIGHT_LAT - BRIDGE_LEFT_LAT) * t;
-    const insideSpan = Math.abs(lat) < INNER_LAT;
-    const openH = insideSpan ? archOpeningHeight(lat) : 0;
+  for (let x = x0; x <= x1; x += step) {
+    const t = clamp((x + step * 0.5 - fg.xL) / (fg.xR - fg.xL), 0, 1);
+    const lat = spec.leftLat + (spec.rightLat - spec.leftLat) * t;
+    const insideSpan = Math.abs(lat) < spec.pierInnerLat;
+    const openH = insideSpan ? archOpeningHeight(lat, spec) : 0;
 
-    // Opening: leave transparent below the arch curve inside the span.
     if (insideSpan) {
-      const top = yOf(BRIDGE_DECK_TOP);
+      const top = yOf(spec.deckTop);
       const bottom = yOf(openH);
       if (bottom - top >= 0.6) {
         paintStoneColumn(ctx, x, top, bottom, {
           coord: lat * BASE_HALF_WIDTH,
           hBottom: openH,
-          hTop: BRIDGE_DECK_TOP,
+          hTop: spec.deckTop,
           style,
           seed,
           wetBase: false,
           frieze: false,
-          mossTop: 0.18,
+          mossTop: 0.24,
+          columnWidth: step,
         });
       }
-      // arch ring soffit edge
       const edgeY = Math.round(bottom);
       if (edgeY >= 0 && edgeY < view.height) {
-        px(ctx, x, edgeY, P.ruinStoneDeep);
-        px(ctx, x, edgeY - 1, P.ruinStoneLight);
-        px(ctx, x, edgeY - 2, P.ruinStoneHi);
+        rect(ctx, x, edgeY, step, 1, P.ruinStoneDeep);
+        rect(ctx, x, edgeY - 1, step, 1, P.ruinStoneLight);
+        rect(ctx, x, edgeY - 2, step, 1, P.ruinStoneHi);
       }
     } else {
-      // Solid pier from the waterline up to the deck top.
-      const top = yOf(BRIDGE_DECK_TOP);
+      const top = yOf(spec.deckTop);
       const bottom = yOf(0);
       if (bottom - top >= 0.6) {
         paintStoneColumn(ctx, x, top, bottom, {
           coord: lat * BASE_HALF_WIDTH,
           hBottom: 0,
-          hTop: BRIDGE_DECK_TOP,
+          hTop: spec.deckTop,
           style,
           seed: seed + 5,
           wetBase: true,
           frieze: true,
-          mossTop: 0.3,
+          mossTop: 0.34,
+          columnWidth: step,
         });
       }
     }
 
-    // Parapet blocks above the deck on both piers and arch.
-    if (parapetAt(lat)) {
-      const pTop = yOf(BRIDGE_PARAPET_TOP);
-      const pBottom = yOf(BRIDGE_DECK_TOP);
+    if (parapetAt(lat, spec)) {
+      const pTop = yOf(spec.parapetTop);
+      const pBottom = yOf(spec.deckTop);
       if (pBottom - pTop >= 0.6) {
         paintStoneColumn(ctx, x, pTop, pBottom, {
           coord: lat * BASE_HALF_WIDTH,
-          hBottom: BRIDGE_DECK_TOP,
-          hTop: BRIDGE_PARAPET_TOP,
+          hBottom: spec.deckTop,
+          hTop: spec.parapetTop,
           style,
           seed: seed + 11,
           wetBase: false,
           frieze: false,
-          mossTop: 0.35,
+          mossTop: 0.45,
+          columnWidth: step,
         });
-        // top highlight and broken edge
-        if (pBottom - pTop > 2) px(ctx, x, Math.round(pTop), P.ruinStoneHi);
+        if (pBottom - pTop > 2) rect(ctx, x, Math.round(pTop), step, 1, P.ruinStoneHi);
+      }
+    }
+  }
+
+  drawSpanEdgeGrowth(ctx, view, fg, spec, seed);
+  if (spec.kind === 'guardian') drawGuardianHead(ctx, fg, spec, s);
+}
+
+/** Sparse moss clumps, vines, and roots along a span deck edge (grouped calls). */
+function drawSpanEdgeGrowth(
+  ctx: Ctx,
+  view: RenderView,
+  fg: FacePoints,
+  spec: OverheadSpanSpec,
+  seed: number,
+): void {
+  const step = 0.34;
+  const topEdge = Math.round(fg.yBase - spec.deckTop * fg.scale);
+  const pTop = Math.round(fg.yBase - spec.parapetTop * fg.scale);
+  for (let lat = spec.leftLat + 0.2; lat < spec.rightLat - 0.1; lat += step) {
+    const jitter = (h01(Math.floor(lat * 10) + seed, 7) - 0.5) * step * 0.5;
+    const la = lat + jitter;
+    const x = Math.round(fg.xL + (la - spec.leftLat) * fg.xPerLat);
+    if (x < -4 || x > view.width + 4) continue;
+    const edgeSeed = Math.floor(la * 7) + seed * 3;
+    if (parapetAt(la, spec)) {
+      if (h01(edgeSeed, 23) > 0.52) {
+        const w = 3 + Math.floor(h01(edgeSeed, 29) * 4);
+        rect(ctx, x - 1, pTop - 1, w, 2, P.ruinStoneMoss);
+        if (h01(edgeSeed, 31) > 0.45) rect(ctx, x, pTop - 2, Math.max(2, w - 2), 1, P.ruinStoneMossLight);
+      }
+      if (h01(edgeSeed, 37) > 0.68) {
+        const len = 4 + Math.floor(h01(edgeSeed, 41) * 12);
+        for (let j = 0; j < len; j++) {
+          if (j > 4 && j % 6 === 0) continue;
+          px(
+            ctx,
+            x + (j > 4 && h01(edgeSeed, 43) > 0.5 ? 1 : 0),
+            pTop + 1 + j,
+            j % 4 === 0 ? P.ruinStoneMossLight : j % 3 === 0 ? P.ruinStoneMoss : P.ruinLeafMid,
+          );
+        }
+      }
+    } else if (Math.abs(la) < spec.pierInnerLat) {
+      if (h01(edgeSeed, 47) > 0.46) {
+        const w = 3 + Math.floor(h01(edgeSeed, 53) * 4);
+        rect(ctx, x - 1, topEdge - 1, w, 2, P.ruinStoneMoss);
+        if (h01(edgeSeed, 59) > 0.4) rect(ctx, x, topEdge - 2, Math.max(2, w - 2), 1, P.ruinStoneMossLight);
+      }
+      if (h01(edgeSeed, 61) > 0.66) {
+        const len = 4 + Math.floor(h01(edgeSeed, 67) * 9);
+        for (let j = 0; j < len; j++) {
+          px(ctx, x + (j % 5 === 4 ? 1 : 0), topEdge + 1 + j, j < 2 ? P.ruinLeafDark : P.ruinVine);
+        }
       }
     }
   }
 }
 
 /** Far face, near face, contact shadows, and pier reflections. */
-export function drawBridgeWorld(
+export function drawSpanWorld(
   ctx: Ctx,
   view: RenderView,
   cam: Camera,
   track: Track,
   bend: Float32Array,
+  spec: OverheadSpanSpec,
 ): void {
   if (!view.depth) return;
-  const s0 = BRIDGE_CENTER_S - BRIDGE_HALF_LEN;
-  const s1 = BRIDGE_CENTER_S + BRIDGE_HALF_LEN;
+  const s0 = spec.centerS - spec.halfLen;
+  const s1 = spec.centerS + spec.halfLen;
 
-  // Far face (seen through the arch, and as the exit face when under the deck).
   if (s1 > cam.s + 0.9) {
-    drawBridgeFace(ctx, view, cam, track, bend, s1, 'bridgeSide', BRIDGE_SEED + 31);
+    drawSpanFace(ctx, view, cam, track, bend, spec, s1, spec.farStyle, spec.seed + 31);
   }
-  // Near face.
   if (s0 > cam.s + 0.9) {
-    drawBridgeFace(ctx, view, cam, track, bend, s0, 'bridge', BRIDGE_SEED);
-    // Cast shadow and broken reflections under the near piers.
-    const fg = faceGeometry(view, cam, track, bend, s0);
+    drawSpanFace(ctx, view, cam, track, bend, spec, s0, spec.nearStyle, spec.seed);
+    const fg = faceGeometry(view, cam, track, bend, spec, s0);
     if (fg && fg.yBase < view.height) {
       const x0 = Math.max(0, Math.floor(Math.min(fg.xL, fg.xR)));
       const x1 = Math.min(view.width - 1, Math.ceil(Math.max(fg.xL, fg.xR)));
       const baseRow = Math.round(fg.yBase);
       for (let x = x0; x <= x1; x++) {
         const t = clamp((x - fg.xL) / (fg.xR - fg.xL), 0, 1);
-        const lat = BRIDGE_LEFT_LAT + (BRIDGE_RIGHT_LAT - BRIDGE_LEFT_LAT) * t;
-        const inPier = Math.abs(lat) >= INNER_LAT;
+        const lat = spec.leftLat + (spec.rightLat - spec.leftLat) * t;
+        const inPier = Math.abs(lat) >= spec.pierInnerLat;
         const rows = Math.min(view.height - baseRow - 1, inPier ? 26 : 7);
         const grp = Math.floor(x / 3);
         if (!inPier) {
           for (let j = 1; j <= rows; j++) {
-            const yy = baseRow + j;
-            px(ctx, x, yy, P.ruinWaterShadow);
+            px(ctx, x, baseRow + j, P.ruinWaterShadow);
           }
         } else {
-          const reflect = h01(grp + 9, 71) > 0.42;
+          const reflect = h01(grp + 9, spec.seed) > 0.42;
           for (let j = 1; j <= rows; j++) {
             const yy = baseRow + j;
             if (j <= 4) {
@@ -208,9 +337,9 @@ export function drawBridgeWorld(
               px(ctx, x, yy, j % 5 < 2 ? P.ruinStoneShade : P.ruinWaterDeep);
             }
           }
-          if (h01(grp, 47) > 0.7) {
+          if (h01(grp, spec.seed + 47) > 0.7) {
             px(ctx, x, baseRow + 1, P.ruinWaterFoam);
-            if (h01(grp, 53) > 0.5) px(ctx, x, baseRow + 2, P.ruinWaterFoamShade);
+            if (h01(grp, spec.seed + 53) > 0.5) px(ctx, x, baseRow + 2, P.ruinWaterFoamShade);
           }
         }
       }
@@ -218,36 +347,27 @@ export function drawBridgeWorld(
   }
 }
 
-function h01(x: number, y: number): number {
-  let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
-}
-
-/** Draws the deck underside and pier inner faces after the boat. */
-export function drawBridgeOverhead(
+function drawSpanCeiling(
   ctx: Ctx,
   view: RenderView,
   cam: Camera,
   track: Track,
   bend: Float32Array,
+  spec: OverheadSpanSpec,
 ): void {
-  if (!view.depth) return;
-  const s0 = BRIDGE_CENTER_S - BRIDGE_HALF_LEN;
-  const s1 = BRIDGE_CENTER_S + BRIDGE_HALF_LEN;
+  const s0 = spec.centerS - spec.halfLen;
+  const s1 = spec.centerS + spec.halfLen;
   if (cam.s < s0 - 34 || cam.s > s1 - 0.25) return;
 
   const start = Math.max(s0, cam.s + 0.8);
   if (s1 - start < 0.35) return;
 
-  const FL = project(view, cam, track, bend, start, BRIDGE_LEFT_LAT, BRIDGE_DECK_BOTTOM);
-  const FR = project(view, cam, track, bend, start, BRIDGE_RIGHT_LAT, BRIDGE_DECK_BOTTOM);
-  const BL = project(view, cam, track, bend, s1, BRIDGE_LEFT_LAT, BRIDGE_DECK_BOTTOM);
-  const BR = project(view, cam, track, bend, s1, BRIDGE_RIGHT_LAT, BRIDGE_DECK_BOTTOM);
+  const FL = project(view, cam, track, bend, start, spec.leftLat, spec.deckBottom);
+  const FR = project(view, cam, track, bend, start, spec.rightLat, spec.deckBottom);
+  const BL = project(view, cam, track, bend, s1, spec.leftLat, spec.deckBottom);
+  const BR = project(view, cam, track, bend, s1, spec.rightLat, spec.deckBottom);
   if (!FL || !FR || !BL || !BR) return;
 
-  // Underside ceiling
   const ceiling: Point[] = [
     [FL.x, FL.y],
     [FR.x, FR.y],
@@ -255,7 +375,6 @@ export function drawBridgeOverhead(
     [BL.x, BL.y],
   ];
   fillPoly(ctx, ceiling, '#1f2e2c');
-  // Longitudinal stone beams on the underside.
   const beams = 5;
   for (let b = 0; b < beams; b++) {
     const t0 = (b + 0.15) / beams;
@@ -267,26 +386,24 @@ export function drawBridgeOverhead(
     const c1 = lerpP([BL.x, BL.y], [BR.x, BR.y], t1);
     fillPoly(ctx, [a0, a1, c1, c0], b % 2 === 0 ? P.ruinStoneDark : P.ruinStoneDeep);
   }
-  // Bright far edge catches light from beyond the bridge.
   const edgeSteps = 28;
   for (let i = 0; i < edgeSteps; i++) {
     const t = i / (edgeSteps - 1);
     const ex = Math.round(BL.x + (BR.x - BL.x) * t);
     const ey = Math.round(BL.y + (BR.y - BL.y) * t);
-    if (h01(ex, ey) > 0.25) px(ctx, ex, ey - 1, P.ruinStoneMid);
-    if (h01(ex + 3, ey) > 0.55) px(ctx, ex, ey, P.ruinStoneShade);
+    if (h01(ex + spec.seed, ey) > 0.25) px(ctx, ex, ey - 1, P.ruinStoneMid);
+    if (h01(ex + 3 + spec.seed, ey) > 0.55) px(ctx, ex, ey, P.ruinStoneShade);
   }
 
-  // Inner faces of the two piers when the camera is beside them.
   const pierInner: Array<{ lat: number; side: -1 | 1 }> = [
-    { lat: -INNER_LAT, side: -1 },
-    { lat: INNER_LAT, side: 1 },
+    { lat: -spec.pierInnerLat, side: -1 },
+    { lat: spec.pierInnerLat, side: 1 },
   ];
   for (const p of pierInner) {
     const a = project(view, cam, track, bend, Math.max(s0, cam.s + 0.8), p.lat, 0);
     const b = project(view, cam, track, bend, s1, p.lat, 0);
-    const aT = project(view, cam, track, bend, Math.max(s0, cam.s + 0.8), p.lat, BRIDGE_DECK_BOTTOM);
-    const bT = project(view, cam, track, bend, s1, p.lat, BRIDGE_DECK_BOTTOM);
+    const aT = project(view, cam, track, bend, Math.max(s0, cam.s + 0.8), p.lat, spec.deckBottom);
+    const bT = project(view, cam, track, bend, s1, p.lat, spec.deckBottom);
     if (!a || !b || !aT || !bT) continue;
     const x0 = Math.max(-2, Math.floor(Math.min(a.x, b.x)));
     const x1 = Math.min(view.width + 2, Math.ceil(Math.max(a.x, b.x)));
@@ -298,13 +415,28 @@ export function drawBridgeOverhead(
       paintStoneColumn(ctx, x, yT, yB, {
         coord: t * (s1 - s0) + s0,
         hBottom: 0,
-        hTop: BRIDGE_DECK_BOTTOM,
+        hTop: spec.deckBottom,
         style: 'bridgeSide',
-        seed: BRIDGE_SEED + (p.side < 0 ? 41 : 47),
+        seed: spec.seed + (p.side < 0 ? 41 : 47),
         wetBase: true,
         frieze: false,
         mossTop: 0.25,
       });
     }
+  }
+}
+
+/** Draws every span ceiling and pier inner face that the camera is under or near. */
+export function drawSpanOverhead(
+  ctx: Ctx,
+  view: RenderView,
+  cam: Camera,
+  track: Track,
+  bend: Float32Array,
+): void {
+  if (!view.depth) return;
+  const sorted = OVERHEAD_SPANS.slice().sort((a, b) => b.centerS - a.centerS);
+  for (const spec of sorted) {
+    drawSpanCeiling(ctx, view, cam, track, bend, spec);
   }
 }

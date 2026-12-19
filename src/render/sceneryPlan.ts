@@ -38,6 +38,14 @@ const ANCHOR: Record<RuinAssetId, number> = {
   edgeGrass: 1.28,
   edgePalm: 1.38,
   edgeLog: 1.32,
+  wallRelief: 1.4,
+  guardianHead: 1.45,
+  ruinNiche: 1.38,
+  brokenColumn: 1.32,
+  rootTangle: 1.5,
+  fernShelf: 1.34,
+  hangingCanopy: 1.5,
+  rockSpire: 1.3,
   foreground: 2,
 };
 

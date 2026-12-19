@@ -68,17 +68,18 @@ function drawWallWaterEffects(
   if (hash2(grpSeed, Math.floor(sWorld / 2.4) + 7) <= 0.5) return;
   const toneA = cliff ? P.ruinCliffShade : P.ruinStoneShade;
   const toneB = cliff ? P.ruinCliffMid : P.ruinStoneMid;
-  for (let j = 0; j < reflectH; j++) {
-    const yy = baseRow + shadowH + 1 + j;
+  const startJ = baseRow + shadowH + 1;
+  for (let j = 0; j < reflectH; j += 4) {
+    const yy = startJ + j;
     if (yy >= view.height) break;
-    const fade = 1 - j / reflectH;
+    const fade = 1 - (j + 2) / reflectH;
     if (fade < 0.22) break;
     const seg = Math.floor(j / 10);
     const blockRow = Math.floor(j / 4);
     const h = hash2(grpSeed + seg * 19, blockRow + 5);
     if (h > 0.3 + (1 - fade) * 0.5) continue;
     const tone = hash2(grpSeed + seg * 3, 23) > 0.45 ? toneA : toneB;
-    px(ctx, x, yy, tone);
+    rect(ctx, x, yy, 1, Math.min(4, view.height - yy, reflectH - j), tone);
   }
 }
 
