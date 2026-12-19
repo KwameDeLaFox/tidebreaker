@@ -1,6 +1,12 @@
 export const TRACK_LENGTH = 7150; // metres
 export const BASE_HALF_WIDTH = 15; // metres at width factor 1
 
+// Visual-only elevation profile for the depth pilot.
+export const CREST_START_U = 0.1;
+export const CREST_PEAK_U = 0.122;
+export const CREST_END_U = 0.162;
+export const CREST_HEIGHT = 7.0; // metres
+
 export const GHOST_NAME = 'VECTORUNIT_RALF';
 export const GHOST_TIME = 101.86; // seconds, exact rival target
 

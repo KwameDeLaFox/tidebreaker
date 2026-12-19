@@ -6,6 +6,8 @@ The game has one canal track with three visual zones. The current visual pilot u
 
 The player races a ghost rival named `VECTORUNIT_RALF` with a target time of `1:41.86`. Gold gate rings give a speed boost. A missed gate adds `+1.00s`. Red barrels slow the boat. The game fills the browser window with a responsive pixel canvas.
 
+The current depth pass adds a visual crest with camera pitch and roll. All of Temple Landing now has raised stone banks on both sides with lit top ledges, a right-bank staircase, and a stone drain outlet with a cascade. It also adds a raised left-bank terrace, one projected temple, a broken bridge that the boat passes under, a world-space wake trail, a boat shadow, and wall and pier reflections. Scenery cards on the banks sit at the local terrain height.
+
 Play the live game at [kwamedelafox.github.io/tidebreaker](https://kwamedelafox.github.io/tidebreaker/).
 
 ## Run the Game
@@ -64,9 +66,10 @@ GitHub Pages requires a public repository on the GitHub Free plan. A private rep
 - Stack: Vite, TypeScript, and Canvas 2D. The app has no runtime dependencies.
 - Canvas: the game fills the browser window. The base logical canvas is 640×360. The renderer scales by whole device-pixel factors and adds logical rows or columns on wider or taller windows. Pixels stay square and equal in size.
 - Simulation: 60 fixed updates per second. Rendering uses `requestAnimationFrame`.
-- Graphics: all sprites, ruins, scene cards, backdrops, water, gates, HUD icons, and effects use original pixel data and drawing functions in `src/art/` and `src/render/`. The reference screenshots are visual guides only. The ruins pilot uses a pixel-art stamp kit, large bank scene cards, a layered parallax backdrop, curved shorelines, and shoreline detail pieces.
+- Graphics: all sprites, ruins, scene cards, backdrops, water, gates, HUD icons, and effects use original pixel data and drawing functions in `src/art/` and `src/render/`. The reference screenshots are visual guides only. The ruins look uses a pixel-art stamp kit, scene cards, a layered parallax backdrop, curved shorelines, and shoreline detail pieces.
+- Depth pilot: `src/render/depth.ts` handles elevation, camera pitch, roll, and crest visibility. `src/render/terrain.ts`, `architecture.ts`, `spans.ts`, and `terrainTex.ts` draw projected stone geometry. `src/render/wake.ts` draws the wake trail from track samples.
 - Audio: all engine, water, effect, and music sounds use the Web Audio API in `src/audio/audio.ts`. No audio files are used.
-- Tests: 21 Vitest tests cover timing, gates, barrels, banks, boosts, ghost pace, race results, best-time storage, game phases, and scenery layout.
+- Tests: 38 Vitest tests cover timing, gates, barrels, banks, boosts, ghost pace, race results, best-time storage, game phases, scenery layout, elevation bounds, camera limits, crest occlusion, and bank terrain profiles and slices.
 
 ### Project Layout
 
@@ -76,12 +79,13 @@ src/
   core/                Fixed-step loop, keyboard input, storage
   game/                Track, physics, race rules, ghost pacer, phase machine
   art/                 Palette, pixel helpers, ruins kit, scene cards, sprites, backdrop
-  render/              Viewport, projection, water, scenery, scenery plan, objects, boat, effects, HUD, font
+  render/              Viewport, depth, projection, water, scenery, plan, terrain, architecture, spans, wake, objects, boat, effects, HUD, font
   audio/               Web Audio engine, effects, and music loop
   dev/artBoard.ts      Development-only art preview board
 tests/
   race.test.ts         Game logic and pace tests
   scenery.test.ts      Scenery placement and landmark tests
+  depth.test.ts        Elevation, camera, crest, bank, and geometry tests
 ```
 
 ### Development Hook
@@ -93,6 +97,7 @@ __game.start()
 __game.skipCountdown()
 __game.jumpTo(2400, 32)
 __game.setSpeed(150, true)
+__game.setDepth(false)   # compare with the flat baseline
 __game.finish(true)
 __game.pause()
 __game.resume()
@@ -102,6 +107,8 @@ __game.setProfiling(true)
 __game.profile()
 __game.snapshot()
 ```
+
+Open `http://127.0.0.1:5173/?depth=0` on the dev server to start with the flat baseline for comparison. Production builds ignore this flag.
 
 ### Art Preview
 

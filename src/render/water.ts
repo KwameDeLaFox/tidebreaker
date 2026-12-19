@@ -1,8 +1,10 @@
 import { PALETTE as P, hash2, mixHex } from '../art/palette';
 import { px, rect, type Ctx } from '../art/pixel';
 import type { ZoneBlend, Track } from '../game/track';
+import { BRIDGE_CENTER_S, BRIDGE_HALF_LEN } from './depthConfig';
+import type { RenderView } from './depth';
 import type { RenderModel } from './model';
-import { rowGeometry, type Camera } from './projection';
+import { buildWaterProfile, solveRowFromProfile, type Camera } from './projection';
 import type { Viewport } from './viewport';
 
 const BANK_OUTER = 1.85;
@@ -266,7 +268,7 @@ function drawBank(
 
 export function drawWater(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   model: RenderModel,
   cam: Camera,
   bendProfile: Float32Array,
@@ -275,8 +277,11 @@ export function drawWater(
   const time = model.visualTime;
   const W = view.width;
 
-  for (let y = view.waterTop; y < view.height; y++) {
-    const row = rowGeometry(view, cam, track, bendProfile, y);
+  const profile = buildWaterProfile(view, cam, track);
+  const startRow = Math.max(1, Math.floor(view.horizonY - 22));
+  for (let y = startRow; y < view.height; y++) {
+    const row = solveRowFromProfile(view, cam, track, bendProfile, profile, y);
+    if (!row) continue;
     const s = row.s;
     const dz = row.dz;
     const scale = row.scale;
@@ -328,6 +333,14 @@ export function drawWater(
         if (h > 0.45) px(ctx, xa + sideW + k, y, mix(zone.mid, zone.deep, 0.38));
         const h2 = hash2(xb - sideW - k, y * 3 + 2);
         if (h2 > 0.45) px(ctx, xb - sideW - k, y, mix(zone.mid, zone.deep, 0.38));
+      }
+    }
+
+    // Dark cast shadow from the bridge deck.
+    if (view.depth && Math.abs(s - BRIDGE_CENTER_S) <= BRIDGE_HALF_LEN + 0.5) {
+      const shadowCol = mix(mix(zone.deep, zone.base, 0.18), zone.waterHaze, hazeT);
+      for (let x = xa + (y & 1); x <= xb; x += 2) {
+        rect(ctx, x, y, 1, 1, shadowCol);
       }
     }
 

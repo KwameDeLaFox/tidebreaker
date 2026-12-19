@@ -2,6 +2,7 @@ import { PALETTE as P, hash2 } from '../art/palette';
 import { BOAT_H, BOAT_W, type Sprite, type Sprites } from '../art/sprites';
 import { rect, type Ctx } from '../art/pixel';
 import { MAX_SPEED } from '../game/constants';
+import type { RenderView } from './depth';
 import type { RenderModel } from './model';
 import type { Camera } from './projection';
 import type { Viewport } from './viewport';
@@ -38,10 +39,12 @@ function drawWake(
   time: number,
   speedFactor: number,
   boost: boolean,
+  depthOn: boolean,
 ): void {
   const H = view.height;
   const energy = 0.38 + 0.62 * clamp(speedFactor, 0, 1.2);
-  const startY = Math.round(topY + 58);
+  const local = depthOn ? 0.52 : 1;
+  const startY = Math.round(topY + (depthOn ? 68 : 58));
   const flick = Math.floor(time * 15) * 0.173;
 
   for (let y = startY; y < H; y++) {
@@ -51,7 +54,7 @@ function drawWake(
     // Dark churned-water shadow under and beside the foam.
     for (const side of [-1, 1]) {
       const inner = 26 + t * 58 * energy;
-      const span = (40 + t * 138) * energy + (boost ? 24 : 0);
+      const span = ((40 + t * 138) * energy + (boost ? 24 : 0)) * local;
       for (let off = Math.max(4, inner - 10); off < inner + span + 10; off += 3) {
         const h = hash2(Math.round(off / 3) + side * 173, rowSeed + 3);
         if (h < 0.42) continue;
@@ -64,7 +67,7 @@ function drawWake(
     // White foam wings.
     for (const side of [-1, 1]) {
       const inner = 30 + t * 62 * energy;
-      const span = (36 + t * 146) * energy + (boost ? 26 : 0);
+      const span = ((36 + t * 146) * energy + (boost ? 26 : 0)) * local;
       for (let off = inner; off < inner + span; off += 2) {
         const edge = (off - inner) / span;
         const h = hash2(Math.round(off / 2) + side * 131 + Math.floor(flick * 23), rowSeed);
@@ -83,7 +86,7 @@ function drawWake(
 
     // Bright central chute under the hull.
     const wave = Math.round(Math.sin(y * 0.29 + time * 9) * (1 + t * 3));
-    const coreHalf = Math.round(9 + t * 30 * energy + (boost ? 4 : 0));
+    const coreHalf = Math.round((9 + t * 30 * energy + (boost ? 4 : 0)) * (depthOn ? 0.85 : 1));
     const coreX = cx + wave;
     const jitter = hash2(rowSeed, Math.floor(flick * 41));
     rect(ctx, coreX - coreHalf - 2, y, coreHalf * 2 + 4, 1, P.jetBlue);
@@ -101,8 +104,8 @@ function drawWake(
     if (y < 0 || y >= H) continue;
     const flickRow = Math.floor(flick * 31);
     for (const side of [-1, 1]) {
-      const spread = (48 + t * 78) * (0.55 + energy * 0.6);
-      const len = (16 + t * 38) * (0.5 + energy * 0.55);
+      const spread = (48 + t * 78) * (0.55 + energy * 0.6) * local;
+      const len = (16 + t * 38) * (0.5 + energy * 0.55) * local;
       const h = hash2(i * 17 + side * 61, flickRow);
       if (h < 0.22) continue;
       const xa = Math.round(cx + side * spread);
@@ -236,7 +239,7 @@ function drawSpray(
 
 export function drawPlayerBoat(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   model: RenderModel,
   cam: Camera,
   sprites: Sprites,
@@ -250,14 +253,33 @@ export function drawPlayerBoat(
   const lateralShift = (player.lat * cam.halfWidth - cam.worldLat) * boatScale;
   const jitter = boosting ? Math.round(Math.sin(time * 47) * 1.2) : 0;
   const cx = Math.round(view.centerX + lateralShift + jitter);
+  const hillNudge = view.depth ? Math.round(clamp(view.boatSlope * 110, -4, 4)) : 0;
   const bob = Math.round(
     Math.sin(time * 7.2) * (0.5 + speedFactor * 0.8) + Math.sin(time * 13.7 + 1.2) * 0.35,
   );
-  const bottomY = view.height - 4 + bob;
+  const bottomY = view.height - 4 + bob + hillNudge;
   const topY = bottomY - BOAT_H;
   const leftX = cx - BOAT_W / 2;
 
-  drawWake(ctx, view, cx, topY, bottomY, time, speedFactor, boosting);
+  if (view.depth) {
+    // Soft boat shadow on the water, offset away from the upper-left sun.
+    const shX = cx + 30;
+    const shY = bottomY - 20;
+    for (let dy = -11; dy <= 14; dy++) {
+      const yy = shY + dy;
+      if (yy < 0 || yy >= view.height) continue;
+      const t = dy / 14;
+      const halfW = Math.round(96 * Math.sqrt(Math.max(0, 1 - t * t)));
+      for (let dx = -halfW; dx <= halfW; dx += 2) {
+        const xx = shX + dx;
+        if (xx < 0 || xx >= view.width) continue;
+        if ((xx + yy) % 4 !== 0) continue;
+        rect(ctx, xx, yy, 2, 1, P.ruinWaterShadow);
+      }
+    }
+  }
+
+  drawWake(ctx, view, cx, topY, bottomY, time, speedFactor, boosting, view.depth);
 
   const flameLen = (20 + speedFactor * 44 + (boosting ? 26 : 0)) * (0.9 + 0.1 * Math.sin(time * 9.1));
   const flameWidth = 9 + (boosting ? 2 : 0);

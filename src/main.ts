@@ -13,11 +13,14 @@ import { drawPlayerBoat } from './render/boat';
 import { Effects } from './render/effects';
 import { drawHud } from './render/hud';
 import type { RenderModel } from './render/model';
+import { createRenderView } from './render/depth';
 import { drawForeground, drawObjects } from './render/objects';
 import { BOAT_DZ, buildBendProfile, createCamera } from './render/projection';
 import { drawBackdrop } from './render/scenery';
 import { Screen } from './render/screen';
+import { drawBridgeOverhead } from './render/spans';
 import { drawWater } from './render/water';
+import { WakeTrail, drawWakeTrail } from './render/wake';
 
 const COUNTDOWN_TIME = 2.4;
 const COUNTDOWN_BEAT = 0.8;
@@ -43,6 +46,8 @@ class Game {
   private shake = 0;
   private lastCountdownBeat = 4;
   private frozen = false;
+  private depthEnabled = true;
+  private readonly wake = new WakeTrail();
   private profiling = false;
   private profFrames = 0;
   private profTotals: Record<string, number> = {};
@@ -52,6 +57,10 @@ class Game {
     this.input = new Input();
     this.session = createRace(this.track);
     this.bestTime = loadBestTime();
+    if (import.meta.env.DEV) {
+      const params = new URLSearchParams(window.location.search);
+      this.depthEnabled = params.get('depth') !== '0';
+    }
     this.input.attach(window, () => this.audio.unlock());
   }
 
@@ -63,6 +72,7 @@ class Game {
   }
 
   private resetFlags(): void {
+    this.wake.reset();
     this.gateFlash = 0;
     this.penaltyFlash = 0;
     this.passedGateIndex = null;
@@ -220,6 +230,12 @@ class Game {
     const moving = this.phase !== 'paused';
     if (moving) {
       this.visualTime += dt;
+      this.wake.update(
+        this.session.player.s,
+        this.session.player.lat,
+        dt,
+        this.phase === 'racing' && !this.session.finished,
+      );
       this.effects.update(dt);
       this.shake = Math.max(0, this.shake - dt * 26);
     }
@@ -257,10 +273,11 @@ class Game {
     };
 
     this.screen.sync();
-    const view = this.screen.viewport;
+    const baseView = this.screen.viewport;
     const ctx = this.screen.ctx;
     const model = this.buildModel();
     const { session } = model;
+    const view = createRenderView(baseView, session, this.depthEnabled);
     const cam = createCamera(session.player.s, session.player.lat, session.track);
     const bendProfile = buildBendProfile(cam.s, session.track);
     mark('setup');
@@ -284,9 +301,15 @@ class Game {
     mark('water');
     drawObjects(ctx, view, model, cam, bendProfile, this.sprites);
     mark('objects');
+    if (view.depth) {
+      drawWakeTrail(ctx, view, cam, session.track, bendProfile, this.wake);
+    }
     drawPlayerBoat(ctx, view, model, cam, this.sprites);
     mark('boat');
     this.effects.draw(ctx);
+    if (view.depth) {
+      drawBridgeOverhead(ctx, view, cam, session.track, bendProfile);
+    }
     ctx.restore();
 
     drawForeground(ctx, view, model);
@@ -330,6 +353,7 @@ class Game {
       logicalH: this.screen.metrics.logicalH,
       deviceW: this.screen.metrics.deviceW,
       deviceH: this.screen.metrics.deviceH,
+      depth: this.depthEnabled,
     };
   }
 
@@ -412,6 +436,11 @@ class Game {
     this.frozen = frozen;
   }
 
+  debugSetDepth(enabled: boolean): void {
+    this.depthEnabled = enabled;
+    this.wake.reset();
+  }
+
   debugSetProfiling(on: boolean): void {
     this.profiling = on;
     this.profFrames = 0;
@@ -461,6 +490,7 @@ async function boot(): Promise<void> {
       setMuted: (muted: boolean) => game.debugSetMuted(muted),
       unlockAudio: () => game.debugUnlockAudio(),
       freeze: (frozen = true) => game.debugSetFrozen(frozen),
+      setDepth: (enabled: boolean) => game.debugSetDepth(enabled),
       setProfiling: (on: boolean) => game.debugSetProfiling(on),
       profile: () => game.debugProfile(),
       phase: () => game.getPhase(),

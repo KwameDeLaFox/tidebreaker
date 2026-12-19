@@ -7,6 +7,7 @@ import {
   getRuinSky,
 } from '../art/backdrop';
 import { mod, px, type Ctx } from '../art/pixel';
+import type { RenderView } from './depth';
 import type { RenderModel } from './model';
 import type { Viewport } from './viewport';
 
@@ -38,7 +39,7 @@ function drawBirds(ctx: Ctx, view: Viewport, time: number): void {
   }
 }
 
-export function drawBackdrop(ctx: Ctx, view: Viewport, model: RenderModel): void {
+export function drawBackdrop(ctx: Ctx, view: RenderView, model: RenderModel): void {
   const backdrop = getRuinBackdrop();
   const track = model.session.track;
   const s = model.session.player.s;
@@ -47,7 +48,7 @@ export function drawBackdrop(ctx: Ctx, view: Viewport, model: RenderModel): void
   const curveShift = -curve * 70;
 
   // Sky anchored to the view edges so any window shape stays covered.
-  const sky = getRuinSky(view.width, view.horizonY);
+  const sky = getRuinSky(view.width, view.baseHorizonY);
   ctx.drawImage(sky, 0, 0);
 
   // Drifting cloud strip.

@@ -6,6 +6,8 @@ export interface SceneryCardSpec {
   s: number;
   lat: number;
   flip: boolean;
+  /** Optional height above local water for cards placed on terraces. */
+  baseHeight?: number;
 }
 
 interface CardDef {

@@ -1,11 +1,11 @@
 import type { Track } from '../game/track';
+import { crestMinR, NEAR_DZ, type RenderView } from './depth';
 import {
   BEND_K,
   BOAT_CAM_LAT,
   BOAT_DZ,
   CAM_HEIGHT,
   FAR_DIST,
-  type Viewport,
 } from './viewport';
 
 export { BOAT_CAM_LAT, BOAT_DZ, CAM_HEIGHT, FAR_DIST };
@@ -71,7 +71,7 @@ export function bendAt(profile: Float32Array, dz: number): number {
 }
 
 export function project(
-  view: Viewport,
+  view: RenderView,
   cam: Camera,
   track: Track,
   bendProfile: Float32Array,
@@ -85,35 +85,102 @@ export function project(
   const scale = view.focal / dz;
   const bend = bendAt(bendProfile, dz);
   const halfWidth = track.halfWidthAt(s);
-  const x = view.centerX + (bend + lat * halfWidth - cam.worldLat) * scale;
-  const y = view.horizonY + (CAM_HEIGHT - heightM) * scale;
+  const elev = view.depth ? track.elevationAt(s) : 0;
+  const y = view.horizonY + (CAM_HEIGHT + view.camElevation - elev - heightM) * scale;
+  const x =
+    view.centerX +
+    (bend + lat * halfWidth - cam.worldLat) * scale +
+    view.rollK * (y - view.horizonY);
   return { x, y, scale, dz };
 }
 
-export function rowGeometry(
-  view: Viewport,
+export interface WaterProfile {
+  dzs: Float32Array;
+  rs: Float32Array;
+}
+
+/** Precomputes the depth/dz ratio for each sampled distance once per frame. */
+export function buildWaterProfile(
+  view: RenderView,
+  cam: Camera,
+  track: Track,
+): WaterProfile {
+  const step = 2;
+  const n = Math.ceil((FAR_DIST - NEAR_DZ) / step) + 1;
+  const dzs = new Float32Array(n);
+  const rs = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const dz = Math.min(FAR_DIST, NEAR_DZ + i * step);
+    const elev = view.depth ? track.elevationAt(cam.s + dz) : 0;
+    dzs[i] = dz;
+    rs[i] = (CAM_HEIGHT + view.camElevation - elev) / dz;
+  }
+  return { dzs, rs };
+}
+
+/**
+ * Find the nearest visible water surface point for each screen row using a
+ * prebuilt profile. The first crossing from the camera is the visible surface,
+ * so a crest naturally hides water behind it.
+ */
+export function solveRowFromProfile(
+  view: RenderView,
   cam: Camera,
   track: Track,
   bendProfile: Float32Array,
+  profile: WaterProfile,
   y: number,
-): RowGeometry {
-  const dz = Math.max(
-    2.6,
-    Math.min(
-      FAR_DIST,
-      (CAM_HEIGHT * view.focal) / Math.max(0.25, y - view.horizonY),
-    ),
-  );
-  const s = cam.s + dz;
+): RowGeometry | null {
+  const dy = y - view.horizonY;
+  if (dy <= 0.05) return null;
+  const R = dy / view.focal;
+  if (R < crestMinR(view.crest, FAR_DIST) - 1e-6) return null;
+
+  const { dzs, rs } = profile;
+  const n = dzs.length;
+  let dz = -1;
+  if (rs[0] <= R) {
+    dz = dzs[0];
+  } else {
+    for (let i = 1; i < n; i++) {
+      if (rs[i] <= R) {
+        const r0 = rs[i - 1];
+        const r1 = rs[i];
+        const t = r0 > r1 + 1e-9 ? (r0 - R) / (r0 - r1) : 1;
+        dz = dzs[i - 1] + (dzs[i] - dzs[i - 1]) * Math.max(0, Math.min(1, t));
+        break;
+      }
+    }
+  }
+  if (dz < 0) return null;
+
   const scale = view.focal / dz;
   const bend = bendAt(bendProfile, dz);
   return {
     y,
     dz,
-    s,
-    halfWidth: track.halfWidthAt(s),
+    s: cam.s + dz,
+    halfWidth: track.halfWidthAt(cam.s + dz),
     scale,
     bend,
-    centerX: view.centerX + (bend - cam.worldLat) * scale,
+    centerX: view.centerX + (bend - cam.worldLat) * scale + view.rollK * dy,
   };
+}
+
+/** Convenience wrapper for single-row callers and tests. */
+export function solveRowGeometry(
+  view: RenderView,
+  cam: Camera,
+  track: Track,
+  bendProfile: Float32Array,
+  y: number,
+): RowGeometry | null {
+  return solveRowFromProfile(
+    view,
+    cam,
+    track,
+    bendProfile,
+    buildWaterProfile(view, cam, track),
+    y,
+  );
 }

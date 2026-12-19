@@ -3,7 +3,20 @@ import { rect, type Ctx } from '../art/pixel';
 import { getRuinAssets, type RuinAsset, type RuinAssetId } from '../art/ruinScenes';
 import type { Sprites } from '../art/sprites';
 import type { Track } from '../game/track';
+import { drawTemple } from './architecture';
 import { drawGhostBoat } from './boat';
+import { crestClipY, crestMinR, type RenderView } from './depth';
+import {
+  BANK_WALL_LAT,
+  BRIDGE_CENTER_S,
+  BRIDGE_HALF_LEN,
+  TEMPLE_CENTER_S,
+  TEMPLE_HALF_LEN,
+  TERRACE_SLICE_S,
+  bankHeightAt,
+  inPilotBankZone,
+  inTerraceRange,
+} from './depthConfig';
 import type { RenderModel } from './model';
 import {
   BOAT_DZ,
@@ -12,11 +25,17 @@ import {
   buildBendProfile,
   createCamera,
   project,
-  rowGeometry,
+  solveRowGeometry,
   type Camera,
 } from './projection';
 import { getSceneryPlan } from './sceneryPlan';
-import type { Viewport } from './viewport';
+import { drawBridgeWorld } from './spans';
+import {
+  bankSliceItems,
+  drawBankSlice,
+  drawTerraceSlice,
+  terraceSliceItems,
+} from './terrain';
 import { shoreLat } from './water';
 
 const GATE_EXTRA = 0.1;
@@ -25,11 +44,15 @@ const FINISH_EXTRA = 0.14;
 const GHOST_MIN_DZ = 5.2;
 
 type DrawItem =
-  | { kind: 'card'; s: number; lat: number; flip: boolean; asset: RuinAssetId }
+  | { kind: 'card'; s: number; lat: number; flip: boolean; asset: RuinAssetId; baseHeight: number }
   | { kind: 'barrel'; s: number; lat: number; index: number }
   | { kind: 'gate'; s: number; lat: number; index: number; span: number }
   | { kind: 'ghost'; s: number; lat: number }
-  | { kind: 'finish'; s: number; lat: number };
+  | { kind: 'finish'; s: number; lat: number }
+  | { kind: 'terrace'; s: number; s0: number; s1: number }
+  | { kind: 'bank'; s: number; s0: number; s1: number; side: -1 | 1 }
+  | { kind: 'bridge'; s: number }
+  | { kind: 'temple'; s: number };
 
 function circleHalf(radius: number, dy: number): number {
   const r2 = radius * radius - dy * dy;
@@ -96,7 +119,7 @@ function drawBand(
 
 function drawArch(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   cx: number,
   baseY: number,
   outerR: number,
@@ -262,7 +285,7 @@ function drawArch(
 
 function drawFinishLine(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   cam: Camera,
   track: Track,
   bendProfile: Float32Array,
@@ -275,7 +298,8 @@ function drawFinishLine(
   const y0 = Math.max(view.waterTop, Math.floor(yFar));
   const y1 = Math.min(view.height - 1, Math.floor(yNear));
   for (let y = y0; y <= y1; y++) {
-    const row = rowGeometry(view, cam, track, bendProfile, y);
+    const row = solveRowGeometry(view, cam, track, bendProfile, y);
+    if (!row) continue;
     if (row.s < track.length - 5.1 || row.s > track.length) continue;
     const wl = row.centerX - row.halfWidth * row.scale;
     const wr = row.centerX + row.halfWidth * row.scale;
@@ -297,7 +321,7 @@ function drawFinishLine(
 
 function drawGateItem(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   item: Extract<DrawItem, { kind: 'gate' }>,
   model: RenderModel,
   cam: Camera,
@@ -317,7 +341,7 @@ function drawGateItem(
 
 function drawFinishItem(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   model: RenderModel,
   cam: Camera,
   bendProfile: Float32Array,
@@ -333,7 +357,7 @@ function drawFinishItem(
 
 function drawBarrelItem(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   item: Extract<DrawItem, { kind: 'barrel' }>,
   model: RenderModel,
   cam: Camera,
@@ -380,14 +404,14 @@ function drawBarrelItem(
 
 function drawCardItem(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   item: Extract<DrawItem, { kind: 'card' }>,
   model: RenderModel,
   cam: Camera,
   bendProfile: Float32Array,
   asset: RuinAsset,
 ): void {
-  const p = project(view, cam, model.session.track, bendProfile, item.s, item.lat);
+  const p = project(view, cam, model.session.track, bendProfile, item.s, item.lat, item.baseHeight);
   if (!p) return;
   const width = asset.worldWidth * p.scale;
   if (width < 3) return;
@@ -412,7 +436,7 @@ function drawCardItem(
 
 function drawGhostItem(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   item: Extract<DrawItem, { kind: 'ghost' }>,
   model: RenderModel,
   cam: Camera,
@@ -427,7 +451,7 @@ function drawGhostItem(
 
 export function drawObjects(
   ctx: Ctx,
-  view: Viewport,
+  view: RenderView,
   model: RenderModel,
   cam: Camera,
   bendProfile: Float32Array,
@@ -441,7 +465,19 @@ export function drawObjects(
 
   for (const card of getSceneryPlan()) {
     if (card.s <= camS + 0.8 || card.s > camS + FAR_DIST) continue;
-    items.push({ kind: 'card', s: card.s, lat: card.lat, flip: card.flip, asset: card.kind });
+    if (view.depth && card.lat < 0 && inTerraceRange(card.s)) continue;
+    let lift = card.baseHeight ?? 0;
+    if (view.depth && inPilotBankZone(card.s) && Math.abs(card.lat) >= BANK_WALL_LAT - 0.02) {
+      lift += bankHeightAt(card.s, card.lat < 0 ? -1 : 1);
+    }
+    items.push({
+      kind: 'card',
+      s: card.s,
+      lat: card.lat,
+      flip: card.flip,
+      asset: card.kind,
+      baseHeight: lift,
+    });
   }
 
   // Small shoreline details line both water edges continuously.
@@ -452,6 +488,7 @@ export function drawObjects(
     const s = n * edgeStep + 0.7;
     if (s <= camS + 1.2 || s > camS + FAR_DIST) continue;
     for (const side of [-1, 1] as const) {
+      if (view.depth && side === -1 && inTerraceRange(s)) continue;
       if (hash2(n * 13 + (side > 0 ? 7 : 3), 29) > 0.9) continue;
       const pick = hash2(n * 7 + (side > 0 ? 5 : 11), 17);
       let kind: RuinAssetId;
@@ -461,15 +498,40 @@ export function drawObjects(
       else if (pick < 0.83) kind = 'edgeGrass';
       else if (pick < 0.92) kind = 'edgePalm';
       else kind = 'edgeLog';
-      const latAbs =
-        shoreLat(s, side) + 0.07 + hash2(n * 5 + (side > 0 ? 3 : 9), 41) * 0.19;
+      const shore = shoreLat(s, side);
+      const rLat = hash2(n * 5 + (side > 0 ? 3 : 9), 41);
+      const onWallBank = view.depth && inPilotBankZone(s);
+      const latAbs = onWallBank
+        ? shore + 0.03 + rLat * Math.max(0.02, BANK_WALL_LAT - shore - 0.06)
+        : shore + 0.07 + rLat * 0.19;
       items.push({
         kind: 'card',
         s,
         lat: side * latAbs,
         flip: hash2(n * 3 + (side > 0 ? 1 : 2), 53) > 0.5,
         asset: kind,
+        baseHeight: 0,
       });
+    }
+  }
+
+  // Projected depth-pilot geometry (bank terrain, terrace wall, temple, and bridge).
+  if (view.depth) {
+    for (const sl of bankSliceItems(camS, FAR_DIST)) {
+      items.push({ kind: 'bank', s: sl.s, s0: sl.s0, s1: sl.s1, side: sl.side });
+    }
+    for (const slice of terraceSliceItems(camS, TERRACE_SLICE_S)) {
+      items.push({ kind: 'terrace', s: slice.s, s0: slice.s0, s1: slice.s1 });
+    }
+    const bS0 = BRIDGE_CENTER_S - BRIDGE_HALF_LEN;
+    const bS1 = BRIDGE_CENTER_S + BRIDGE_HALF_LEN;
+    if (bS1 > camS + 0.9 && bS0 < camS + FAR_DIST) {
+      items.push({ kind: 'bridge', s: bS1 });
+    }
+    const tS0 = TEMPLE_CENTER_S - TEMPLE_HALF_LEN;
+    const tS1 = TEMPLE_CENTER_S + TEMPLE_HALF_LEN;
+    if (tS1 > camS + 1.0 && tS0 < camS + FAR_DIST) {
+      items.push({ kind: 'temple', s: tS1 });
     }
   }
   for (let i = 0; i < track.barrels.length; i++) {
@@ -494,28 +556,80 @@ export function drawObjects(
   drawFinishLine(ctx, view, cam, track, bendProfile);
 
   for (const item of items) {
-    switch (item.kind) {
-      case 'gate':
-        drawGateItem(ctx, view, item, model, cam, bendProfile);
-        break;
-      case 'barrel':
-        drawBarrelItem(ctx, view, item, model, cam, bendProfile, sprites);
-        break;
-      case 'card':
-        drawCardItem(ctx, view, item, model, cam, bendProfile, assets[item.asset]);
-        break;
-      case 'ghost':
-        drawGhostItem(ctx, view, item, model, cam, bendProfile, sprites);
-        break;
-      case 'finish':
-        drawFinishItem(ctx, view, model, cam, bendProfile);
-        break;
+    const baseHeight =
+      item.kind === 'temple' ? 2.2 : item.kind === 'card' ? item.baseHeight : 0;
+    const drawItem = (): void => {
+      switch (item.kind) {
+        case 'gate':
+          drawGateItem(ctx, view, item, model, cam, bendProfile);
+          break;
+        case 'barrel':
+          drawBarrelItem(ctx, view, item, model, cam, bendProfile, sprites);
+          break;
+        case 'card':
+          drawCardItem(ctx, view, item, model, cam, bendProfile, assets[item.asset]);
+          break;
+        case 'ghost':
+          drawGhostItem(ctx, view, item, model, cam, bendProfile, sprites);
+          break;
+        case 'finish':
+          drawFinishItem(ctx, view, model, cam, bendProfile);
+          break;
+        case 'terrace':
+          drawTerraceSlice(ctx, view, cam, track, bendProfile, item.s0, item.s1);
+          break;
+        case 'bank':
+          drawBankSlice(
+            ctx,
+            view,
+            cam,
+            track,
+            bendProfile,
+            item.s0,
+            item.s1,
+            item.side,
+            model.visualTime,
+          );
+          break;
+        case 'bridge':
+          drawBridgeWorld(ctx, view, cam, track, bendProfile);
+          break;
+        case 'temple':
+          drawTemple(ctx, view, cam, track, bendProfile);
+          break;
+      }
+    };
+
+    if (!view.depth) {
+      drawItem();
+      continue;
     }
+    // Crest occlusion: clip the lower part of anything whose base sits behind
+    // the visible crest line.
+    const p = project(view, cam, track, bendProfile, item.s, 0, baseHeight);
+    if (p) {
+      const rBase = (p.y - view.horizonY) / view.focal;
+      const minR = crestMinR(view.crest, p.dz);
+      if (rBase > minR + 0.0004) {
+        const clipY = Math.ceil(crestClipY(view, p.dz));
+        if (clipY <= 0) continue;
+        if (clipY < view.height) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(-4, -4, view.width + 8, clipY + 4);
+          ctx.clip();
+          drawItem();
+          ctx.restore();
+          continue;
+        }
+      }
+    }
+    drawItem();
   }
 }
 
 /** Foreground leaf clusters at the lower corners. Drawn before the HUD. */
-export function drawForeground(ctx: Ctx, view: Viewport, model: RenderModel): void {
+export function drawForeground(ctx: Ctx, view: RenderView, model: RenderModel): void {
   const fronds = getRuinAssets().foreground.canvas;
   const t = model.visualTime;
   const swayL = Math.round(Math.sin(t * 1.15) * 2);
@@ -534,7 +648,7 @@ export function drawForeground(ctx: Ctx, view: Viewport, model: RenderModel): vo
 
 /** Screen position of a track point, used by effect spawners in main. */
 export function trackPointOnScreen(
-  view: Viewport,
+  view: RenderView,
   session: RenderModel['session'],
   s: number,
   lat: number,

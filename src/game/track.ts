@@ -1,4 +1,12 @@
-import { BASE_HALF_WIDTH, GATE_SPAN, TRACK_LENGTH } from './constants';
+import {
+  BASE_HALF_WIDTH,
+  CREST_END_U,
+  CREST_HEIGHT,
+  CREST_PEAK_U,
+  CREST_START_U,
+  GATE_SPAN,
+  TRACK_LENGTH,
+} from './constants';
 
 export type ZoneId = 'city' | 'dock' | 'plaza';
 
@@ -41,6 +49,7 @@ export interface Track {
   zoneAt(s: number): Zone;
   zoneIndexAt(s: number): number;
   zoneBlendAt(s: number): ZoneBlend;
+  elevationAt(s: number): number;
 }
 
 interface Sample {
@@ -151,6 +160,16 @@ export function createTrack(): Track {
   }));
 
   const curveAt = (s: number) => sample(CURVE_POINTS, s / TRACK_LENGTH);
+  const elevationAt = (s: number): number => {
+    const u = Math.max(0, Math.min(1, s / TRACK_LENGTH));
+    if (u <= CREST_START_U || u >= CREST_END_U) return 0;
+    if (u < CREST_PEAK_U) {
+      const t = (u - CREST_START_U) / (CREST_PEAK_U - CREST_START_U);
+      return CREST_HEIGHT * t * t * (3 - 2 * t);
+    }
+    const t = (u - CREST_PEAK_U) / (CREST_END_U - CREST_PEAK_U);
+    return CREST_HEIGHT * (1 - t * t * (3 - 2 * t));
+  };
   const widthAt = (s: number) => sample(WIDTH_POINTS, s / TRACK_LENGTH);
   const zoneIndexAt = (s: number) => {
     const u = Math.max(0, Math.min(1, s / TRACK_LENGTH));
@@ -183,5 +202,6 @@ export function createTrack(): Track {
     zoneAt: (s: number) => ZONES[zoneIndexAt(s)],
     zoneIndexAt,
     zoneBlendAt,
+    elevationAt,
   };
 }
