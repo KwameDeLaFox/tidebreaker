@@ -1,15 +1,14 @@
 import type { Track } from '../game/track';
-import { VIEW_W, VIEW_H } from './screen';
+import {
+  BEND_K,
+  BOAT_CAM_LAT,
+  BOAT_DZ,
+  CAM_HEIGHT,
+  FAR_DIST,
+  type Viewport,
+} from './viewport';
 
-export { VIEW_W, VIEW_H };
-export const HORIZON_Y = 104;
-export const FOCAL = 180;
-export const CAM_HEIGHT = 3.2;
-export const WATER_TOP = 107;
-export const FAR_DIST = 220;
-export const BOAT_DZ = 4.4;
-export const BOAT_CAM_LAT = 0.975;
-export const BEND_K = 0.0062;
+export { BOAT_CAM_LAT, BOAT_DZ, CAM_HEIGHT, FAR_DIST };
 
 const BEND_STEP = 1;
 const BEND_STEPS = Math.ceil(FAR_DIST / BEND_STEP) + 2;
@@ -72,6 +71,7 @@ export function bendAt(profile: Float32Array, dz: number): number {
 }
 
 export function project(
+  view: Viewport,
   cam: Camera,
   track: Track,
   bendProfile: Float32Array,
@@ -82,23 +82,30 @@ export function project(
 ): ProjectedPoint | null {
   const dz = s - cam.s;
   if (dz <= 0.35 || dz > maxDist) return null;
-  const scale = FOCAL / dz;
+  const scale = view.focal / dz;
   const bend = bendAt(bendProfile, dz);
   const halfWidth = track.halfWidthAt(s);
-  const x = VIEW_W / 2 + (bend + lat * halfWidth - cam.worldLat) * scale;
-  const y = HORIZON_Y + (CAM_HEIGHT - heightM) * scale;
+  const x = view.centerX + (bend + lat * halfWidth - cam.worldLat) * scale;
+  const y = view.horizonY + (CAM_HEIGHT - heightM) * scale;
   return { x, y, scale, dz };
 }
 
 export function rowGeometry(
+  view: Viewport,
   cam: Camera,
   track: Track,
   bendProfile: Float32Array,
   y: number,
 ): RowGeometry {
-  const dz = Math.max(3.2, Math.min(FAR_DIST, (CAM_HEIGHT * FOCAL) / Math.max(0.25, y - HORIZON_Y)));
+  const dz = Math.max(
+    2.6,
+    Math.min(
+      FAR_DIST,
+      (CAM_HEIGHT * view.focal) / Math.max(0.25, y - view.horizonY),
+    ),
+  );
   const s = cam.s + dz;
-  const scale = FOCAL / dz;
+  const scale = view.focal / dz;
   const bend = bendAt(bendProfile, dz);
   return {
     y,
@@ -107,7 +114,6 @@ export function rowGeometry(
     halfWidth: track.halfWidthAt(s),
     scale,
     bend,
-    centerX: VIEW_W / 2 + (bend - cam.worldLat) * scale,
+    centerX: view.centerX + (bend - cam.worldLat) * scale,
   };
 }
-

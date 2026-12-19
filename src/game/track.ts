@@ -23,16 +23,6 @@ export interface Barrel {
   radius: number;
 }
 
-export type PropKind = 'palm' | 'pier' | 'crane' | 'lamp' | 'crate' | 'flag' | 'bollard';
-
-export interface PropSpec {
-  kind: PropKind;
-  s: number;
-  lat: number;
-  flip: boolean;
-  variant: number;
-}
-
 export interface ZoneBlend {
   from: number;
   to: number;
@@ -45,7 +35,6 @@ export interface Track {
   zones: Zone[];
   gates: Gate[];
   barrels: Barrel[];
-  props: PropSpec[];
   curveAt(s: number): number;
   widthAt(s: number): number;
   halfWidthAt(s: number): number;
@@ -60,9 +49,9 @@ interface Sample {
 }
 
 const ZONES: Zone[] = [
-  { id: 'city', name: 'OLD HARBOR', from: 0, to: 0.27 },
-  { id: 'dock', name: 'DOCK LANE', from: 0.27, to: 0.69 },
-  { id: 'plaza', name: 'DOME SPRINT', from: 0.69, to: 1 },
+  { id: 'city', name: 'TEMPLE LANDING', from: 0, to: 0.27 },
+  { id: 'dock', name: 'SUNKEN CAUSEWAY', from: 0.27, to: 0.69 },
+  { id: 'plaza', name: 'HIGH TEMPLE', from: 0.69, to: 1 },
 ];
 
 const CURVE_POINTS: Sample[] = [
@@ -133,111 +122,6 @@ const BARREL_DEFS: Array<{ u: number; lat: number }> = [
   { u: 0.772, lat: 0.78 },
 ];
 
-function hashUnit(n: number): number {
-  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
-  return v - Math.floor(v);
-}
-
-function buildProps(): PropSpec[] {
-  const props: PropSpec[] = [];
-  const add = (kind: PropKind, u: number, lat: number, variant = 0) => {
-    const towardWaterOnRight = lat > 0;
-    const flip =
-      kind === 'flag' || kind === 'crane' || kind === 'pier' ? towardWaterOnRight : false;
-    props.push({ kind, s: u * TRACK_LENGTH, lat, flip, variant });
-  };
-
-  // Wooden piers march down both banks so one is usually in view.
-  let pierSide = 1;
-  for (let u = 0.03; u < 0.985; u += 0.022) {
-    const jitter = (hashUnit(u * 991 + 5) - 0.5) * 0.006;
-    add('pier', u + jitter, pierSide * (1.14 + hashUnit(u * 313) * 0.04), Math.floor(u * 100) % 2);
-    pierSide = -pierSide;
-  }
-
-  // Dock cranes and their cargo clusters.
-  const cranes: Array<[number, number, number]> = [
-    [0.105, -1.27, 0],
-    [0.185, 1.28, 1],
-    [0.31, -1.27, 0],
-    [0.385, 1.27, 0],
-    [0.486, 1.28, 1],
-    [0.56, -1.27, 1],
-    [0.642, -1.27, 1],
-    [0.72, 1.28, 0],
-    [0.835, 1.28, 0],
-    [0.915, -1.27, 1],
-  ];
-  for (const [u, lat, variant] of cranes) add('crane', u, lat, variant);
-
-  for (let i = 0; i < 14; i++) {
-    const u = 0.058 + i * 0.066 + (hashUnit(i * 13 + 3) - 0.5) * 0.012;
-    const side = i % 2 === 0 ? 1 : -1;
-    const baseLat = 1.11 + hashUnit(i * 5 + 2) * 0.05;
-    add('crate', u, side * baseLat, i % 2);
-    add('crate', u + 0.0045, side * (baseLat + 0.07), (i + 1) % 2);
-    if (i % 3 === 0) add('bollard', u - 0.006, side * 1.09, 0);
-  }
-
-  // Welcome palms and lamps near the start line, visible on the title screen.
-  add('palm', 0.0022, 1.2, 0);
-  add('palm', 0.0028, -1.2, 1);
-  add('lamp', 0.0042, 1.1, 0);
-  add('lamp', 0.0048, -1.1, 0);
-  add('palm', 0.006, 1.22, 0);
-  add('lamp', 0.011, -1.13, 0);
-  add('bollard', 0.017, 1.11, 0);
-  add('palm', 0.022, -1.24, 1);
-  add('lamp', 0.056, 1.14, 0);
-  add('palm', 0.072, 1.26, 1);
-  add('palm', 0.043, -1.25, 0);
-  add('flag', 0.036, 1.18, 0);
-
-  // Finish-line gateway palms and pennants.
-  add('palm', 0.991, 1.22, 0);
-  add('palm', 0.992, -1.22, 1);
-  add('flag', 0.995, 1.17, 0);
-  add('flag', 0.996, -1.17, 1);
-
-  // Waving flags along the plaza promenade.
-  const flags: Array<[number, number, number]> = [
-    [0.695, 1.18, 0],
-    [0.728, -1.19, 1],
-    [0.762, 1.18, 1],
-    [0.795, -1.19, 1],
-    [0.848, 1.19, 0],
-    [0.884, -1.19, 1],
-    [0.905, 1.18, 1],
-    [0.944, -1.19, 0],
-  ];
-  for (const [u, lat, variant] of flags) add('flag', u, lat, variant);
-
-  // Promenade filler so every camera view has scenery along both banks.
-  const count = 118;
-  for (let i = 0; i < count; i++) {
-    const u = 0.008 + i * 0.0083 + hashUnit(i + 3) * 0.0028;
-    if (u > 0.988) break;
-    const side = i % 2 === 0 ? 1 : -1;
-    const zone = u < 0.27 ? 0 : u < 0.69 ? 1 : 2;
-    const lat = side * (1.14 + hashUnit(i * 3.1 + 7) * 0.17);
-    const r = hashUnit(i * 7.3 + 11);
-    let kind: PropKind;
-    if (zone === 2) {
-      kind = r < 0.46 ? 'palm' : r < 0.7 ? 'flag' : r < 0.88 ? 'lamp' : 'bollard';
-    } else if (zone === 1) {
-      kind = r < 0.44 ? 'palm' : r < 0.66 ? 'lamp' : r < 0.82 ? 'crate' : 'bollard';
-    } else {
-      kind = r < 0.48 ? 'palm' : r < 0.7 ? 'lamp' : r < 0.87 ? 'bollard' : 'flag';
-    }
-    add(kind, u, lat, i % 2);
-  }
-
-  props.sort((a, b) => a.s - b.s);
-  return props;
-}
-
-const PROPS = buildProps();
-
 function sample(points: Sample[], u: number): number {
   const x = Math.max(0, Math.min(1, u));
   for (let i = 0; i < points.length - 1; i++) {
@@ -293,7 +177,6 @@ export function createTrack(): Track {
     zones: ZONES,
     gates,
     barrels,
-    props: PROPS,
     curveAt,
     widthAt,
     halfWidthAt: (s: number) => BASE_HALF_WIDTH * widthAt(s),

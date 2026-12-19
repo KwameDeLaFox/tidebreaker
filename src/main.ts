@@ -13,10 +13,10 @@ import { drawPlayerBoat } from './render/boat';
 import { Effects } from './render/effects';
 import { drawHud } from './render/hud';
 import type { RenderModel } from './render/model';
-import { drawObjects } from './render/objects';
-import { buildBendProfile, createCamera } from './render/projection';
+import { drawForeground, drawObjects } from './render/objects';
+import { BOAT_DZ, buildBendProfile, createCamera } from './render/projection';
 import { drawBackdrop } from './render/scenery';
-import { Screen, VIEW_H, VIEW_W } from './render/screen';
+import { Screen } from './render/screen';
 import { drawWater } from './render/water';
 
 const COUNTDOWN_TIME = 2.4;
@@ -42,6 +42,10 @@ class Game {
   private passedGateIndex: number | null = null;
   private shake = 0;
   private lastCountdownBeat = 4;
+  private frozen = false;
+  private profiling = false;
+  private profFrames = 0;
+  private profTotals: Record<string, number> = {};
 
   constructor(canvas: HTMLCanvasElement) {
     this.screen = new Screen(canvas);
@@ -100,45 +104,52 @@ class Game {
   }
 
   private handleEvents(events: RaceEvent[]): void {
+    const view = this.screen.viewport;
     for (const event of events) {
       if (event.type === 'gatePass') {
         this.gateFlash = 1;
         this.penaltyFlash = 0;
         this.passedGateIndex = event.gateIndex;
         this.audio.gate();
-        this.effects.spawnBoost(240, 196);
+        this.effects.spawnBoost(view.centerX, view.height - 105);
       } else if (event.type === 'gateMiss') {
         this.gateFlash = 0;
         this.penaltyFlash = 1.15;
         this.passedGateIndex = null;
         this.audio.miss();
-        this.effects.spawnMiss(240, 86);
+        this.effects.spawnMiss(view.centerX, Math.round(view.height * 0.23));
         this.shake = Math.max(this.shake, 2);
       } else if (event.type === 'barrelHit') {
         const barrel = this.session.track.barrels[event.barrelIndex];
         const halfW = this.session.track.halfWidthAt(this.session.player.s);
+        const boatScale = view.focal / BOAT_DZ;
         const bx = Math.max(
           80,
           Math.min(
-            400,
-            240 + (barrel.lat - this.session.player.lat) * halfW * 22,
+            view.width - 80,
+            view.centerX +
+              (barrel.lat - this.session.player.lat) * halfW * boatScale,
           ),
         );
         this.audio.barrel();
         this.shake = Math.max(this.shake, 7);
-        this.effects.spawnExplosion(bx, 176, 1.2);
+        this.effects.spawnExplosion(bx, Math.round(view.height * 0.63), 1.2);
         this.gateFlash = 0;
       } else if (event.type === 'bankHit') {
         this.audio.bank();
         this.shake = Math.max(this.shake, 3);
         const dir = this.session.player.lat > 0 ? 1 : -1;
-        this.effects.spawnBank(240 + dir * 74, 228, dir);
+        this.effects.spawnBank(view.centerX + dir * 84, view.height - 125, dir);
       }
     }
   }
 
   private update(dt: number): void {
     const input = this.input;
+    if (this.frozen) {
+      input.endTick();
+      return;
+    }
 
     if (input.consume('mute')) {
       this.muted = !this.muted;
@@ -236,27 +247,55 @@ class Game {
   }
 
   private render(): void {
-    const { ctx } = this.screen;
+    const prof = this.profiling;
+    let t0 = prof ? performance.now() : 0;
+    const mark = (name: string): void => {
+      if (!prof) return;
+      const now = performance.now();
+      this.profTotals[name] = (this.profTotals[name] ?? 0) + (now - t0);
+      t0 = now;
+    };
+
+    this.screen.sync();
+    const view = this.screen.viewport;
+    const ctx = this.screen.ctx;
     const model = this.buildModel();
     const { session } = model;
     const cam = createCamera(session.player.s, session.player.lat, session.track);
     const bendProfile = buildBendProfile(cam.s, session.track);
+    mark('setup');
 
     // Fill first so screen shake never shows empty canvas at the edges.
-    rect(ctx, 0, 0, VIEW_W, VIEW_H, P.skyTop);
-    rect(ctx, 0, 104, VIEW_W, VIEW_H - 104, '#366f6f');
+    rect(ctx, 0, 0, view.width, view.height, P.ruinSkyMid);
+    rect(
+      ctx,
+      0,
+      Math.max(0, view.horizonY - 2),
+      view.width,
+      view.height - Math.max(0, view.horizonY - 2),
+      P.ruinWaterBase,
+    );
 
     ctx.save();
     ctx.translate(model.shakeX, model.shakeY);
-    drawBackdrop(ctx, model);
-    drawWater(ctx, model, cam, bendProfile);
-    drawObjects(ctx, model, cam, bendProfile, this.sprites);
-    drawPlayerBoat(ctx, model, cam, this.sprites);
+    drawBackdrop(ctx, view, model);
+    mark('backdrop');
+    drawWater(ctx, view, model, cam, bendProfile);
+    mark('water');
+    drawObjects(ctx, view, model, cam, bendProfile, this.sprites);
+    mark('objects');
+    drawPlayerBoat(ctx, view, model, cam, this.sprites);
+    mark('boat');
     this.effects.draw(ctx);
     ctx.restore();
 
-    drawHud(ctx, model);
+    drawForeground(ctx, view, model);
+    mark('foreground');
+    drawHud(ctx, view, model);
+    mark('hud');
     this.screen.present();
+    mark('present');
+    if (prof) this.profFrames += 1;
   }
 
   // ---- Development and browser-test hooks ----
@@ -287,6 +326,10 @@ class Game {
       trackLength: s.track.length,
       particles: this.effects.count,
       displayScale: this.screen.displayScale,
+      logicalW: this.screen.metrics.logicalW,
+      logicalH: this.screen.metrics.logicalH,
+      deviceW: this.screen.metrics.deviceW,
+      deviceH: this.screen.metrics.deviceH,
     };
   }
 
@@ -365,16 +408,41 @@ class Game {
     this.audio.unlock();
   }
 
+  debugSetFrozen(frozen: boolean): void {
+    this.frozen = frozen;
+  }
+
+  debugSetProfiling(on: boolean): void {
+    this.profiling = on;
+    this.profFrames = 0;
+    this.profTotals = {};
+  }
+
+  debugProfile(): Record<string, number> {
+    const out: Record<string, number> = { frames: this.profFrames };
+    for (const [k, v] of Object.entries(this.profTotals)) {
+      out[k] = Number((v / Math.max(1, this.profFrames)).toFixed(2));
+    }
+    return out;
+  }
+
   getPhase(): GamePhase {
     return this.phase;
   }
 }
 
-function boot(): void {
+async function boot(): Promise<void> {
   const canvas = document.getElementById('game');
   if (!(canvas instanceof HTMLCanvasElement)) {
     throw new Error('Canvas element #game was not found');
   }
+
+  if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('art') === '1') {
+    const { runArtBoard } = await import('./dev/artBoard');
+    runArtBoard(new Screen(canvas));
+    return;
+  }
+
   const game = new Game(canvas);
   game.start();
 
@@ -392,10 +460,13 @@ function boot(): void {
       restart: () => game.debugRestart(),
       setMuted: (muted: boolean) => game.debugSetMuted(muted),
       unlockAudio: () => game.debugUnlockAudio(),
+      freeze: (frozen = true) => game.debugSetFrozen(frozen),
+      setProfiling: (on: boolean) => game.debugSetProfiling(on),
+      profile: () => game.debugProfile(),
       phase: () => game.getPhase(),
     };
     (window as unknown as { __game?: typeof api }).__game = api;
   }
 }
 
-boot();
+void boot();

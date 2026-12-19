@@ -1,5 +1,5 @@
 export const TRACK_LENGTH = 7150; // metres
-export const BASE_HALF_WIDTH = 18; // metres at width factor 1
+export const BASE_HALF_WIDTH = 15; // metres at width factor 1
 
 export const GHOST_NAME = 'VECTORUNIT_RALF';
 export const GHOST_TIME = 101.86; // seconds, exact rival target

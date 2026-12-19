@@ -90,7 +90,7 @@ describe('track', () => {
       expect(Math.abs(track.curveAt(s))).toBeLessThanOrEqual(0.71);
       expect(track.widthAt(s)).toBeGreaterThanOrEqual(0.8);
       expect(track.widthAt(s)).toBeLessThanOrEqual(1.06);
-      expect(track.halfWidthAt(s)).toBeGreaterThan(14);
+      expect(track.halfWidthAt(s)).toBeGreaterThan(11.5);
     }
   });
 

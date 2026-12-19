@@ -2,7 +2,9 @@
 
 TIDEBREAKER is a 16-bit style jet-boat racing game for the browser. The camera sits behind the boat. The game draws the canal with 2D pixel art and a pseudo-3D projection.
 
-The MVP has one coastal canal track. The player races a ghost rival named `VECTORUNIT_RALF` with a target time of `1:41.86`. Gold gate rings give a speed boost. A missed gate adds `+1.00s`. Red barrels slow the boat.
+The game has one canal track with three visual zones. The current visual pilot uses overgrown temple ruins: Temple Landing, Sunken Causeway, and High Temple. Temple Landing has the full landmark pass. The other two zones use ruin filler pieces until their art pass.
+
+The player races a ghost rival named `VECTORUNIT_RALF` with a target time of `1:41.86`. Gold gate rings give a speed boost. A missed gate adds `+1.00s`. Red barrels slow the boat. The game fills the browser window with a responsive pixel canvas.
 
 Play the live game at [kwamedelafox.github.io/tidebreaker](https://kwamedelafox.github.io/tidebreaker/).
 
@@ -50,7 +52,7 @@ GitHub Pages requires a public repository on the GitHub Free plan. A private rep
 
 ## Gameplay
 
-- The race lasts about 100 seconds. The canal has three zones: Old Harbor, Dock Lane, and Dome Sprint.
+- The race lasts about 100 seconds. The canal has three zones: Temple Landing, Sunken Causeway, and High Temple.
 - Ten gold gates cross the canal. A clean pass gives a speed boost for up to 2 seconds. A missed gate adds 1 second to your time.
 - Twelve barrels sit in three clusters. A hit costs 40 percent of current speed and shakes the screen.
 - The banks are soft walls. Contact slows the boat and moves it back toward the center.
@@ -60,11 +62,11 @@ GitHub Pages requires a public repository on the GitHub Free plan. A private rep
 ## Technical Notes
 
 - Stack: Vite, TypeScript, and Canvas 2D. The app has no runtime dependencies.
-- Internal resolution: 480×270. The screen scales by whole numbers with nearest-neighbor pixels.
+- Canvas: the game fills the browser window. The base logical canvas is 640×360. The renderer scales by whole device-pixel factors and adds logical rows or columns on wider or taller windows. Pixels stay square and equal in size.
 - Simulation: 60 fixed updates per second. Rendering uses `requestAnimationFrame`.
-- Graphics: all sprites, backdrops, water, gates, HUD icons, and effects use original pixel data and drawing functions in `src/art/` and `src/render/`. The reference screenshots are visual guides only.
+- Graphics: all sprites, ruins, scene cards, backdrops, water, gates, HUD icons, and effects use original pixel data and drawing functions in `src/art/` and `src/render/`. The reference screenshots are visual guides only. The ruins pilot uses a pixel-art stamp kit, large bank scene cards, a layered parallax backdrop, curved shorelines, and shoreline detail pieces.
 - Audio: all engine, water, effect, and music sounds use the Web Audio API in `src/audio/audio.ts`. No audio files are used.
-- Tests: 18 Vitest tests cover timing, gates, barrels, banks, boosts, ghost pace, race results, best-time storage, and game phases.
+- Tests: 21 Vitest tests cover timing, gates, barrels, banks, boosts, ghost pace, race results, best-time storage, game phases, and scenery layout.
 
 ### Project Layout
 
@@ -73,11 +75,13 @@ src/
   main.ts              Game loop, phase flow, events, debug hook
   core/                Fixed-step loop, keyboard input, storage
   game/                Track, physics, race rules, ghost pacer, phase machine
-  art/                 Palette, pixel drawing helpers, sprites, backdrop
-  render/              Projection, water, scenery, objects, boat, effects, HUD, font
+  art/                 Palette, pixel helpers, ruins kit, scene cards, sprites, backdrop
+  render/              Viewport, projection, water, scenery, scenery plan, objects, boat, effects, HUD, font
   audio/               Web Audio engine, effects, and music loop
+  dev/artBoard.ts      Development-only art preview board
 tests/
   race.test.ts         Game logic and pace tests
+  scenery.test.ts      Scenery placement and landmark tests
 ```
 
 ### Development Hook
@@ -93,8 +97,16 @@ __game.finish(true)
 __game.pause()
 __game.resume()
 __game.snapshot()
+__game.freeze(true)
+__game.setProfiling(true)
+__game.profile()
+__game.snapshot()
 ```
+
+### Art Preview
+
+Open `http://127.0.0.1:5173/?art=1` on the dev server. Use the Left and Right arrow keys to move through the ruin scene cards. Each page shows the card at 1× size and a 2× detail crop. Production builds do not include this view.
 
 ## Out of Scope for the MVP
 
-The MVP excludes AI rival physics, online leaderboards, extra tracks, extra boats, a free 3D camera, gamepad support, touch controls, mobile layout, a track editor, and localization.
+The MVP excludes AI rival physics, online leaderboards, extra tracks, extra boats, a free 3D camera, gamepad support, touch controls, mobile portrait layout, a track editor, and localization.
