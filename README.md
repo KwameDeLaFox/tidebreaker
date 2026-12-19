@@ -6,7 +6,7 @@ The game has one canal track with three visual zones. The current visual pilot u
 
 The player races a ghost rival named `VECTORUNIT_RALF` with a target time of `1:41.86`. Gold gate rings give a speed boost. A missed gate adds `+1.00s`. Red barrels slow the boat. The game fills the browser window with a responsive pixel canvas.
 
-The current depth pass adds a visual crest with camera pitch and roll. All of Temple Landing now has raised stone banks on both sides with lit top ledges, a right-bank staircase, and a stone drain outlet with a cascade. It also adds a raised left-bank terrace, one projected temple, a broken bridge that the boat passes under, a world-space wake trail, a boat shadow, and wall and pier reflections. Scenery cards on the banks sit at the local terrain height.
+The current depth pass adds a visual crest with camera pitch and roll. All of Temple Landing has tall banks on both sides. A `14 m` cliff rises above the eye line on the right near the start. `10.5 m` cliff abutments hold both ends of the broken bridge. The pass also adds a raised left-bank terrace, one projected temple, a right-bank staircase, a drain outlet with a cascade, a world-space wake trail, a boat shadow, and wall and pier reflections. Scenery cards on the banks sit at the local terrain height. Bank filler cards run every `~13 m` on alternating sides, including terrace tops and cliff tops. Stone and cliff faces use clean flat blocks, fern tufts, and ragged vine curtains. Water glints and reflections use broad shapes with no single-pixel speckle.
 
 Play the live game at [kwamedelafox.github.io/tidebreaker](https://kwamedelafox.github.io/tidebreaker/).
 
@@ -69,7 +69,7 @@ GitHub Pages requires a public repository on the GitHub Free plan. A private rep
 - Graphics: all sprites, ruins, scene cards, backdrops, water, gates, HUD icons, and effects use original pixel data and drawing functions in `src/art/` and `src/render/`. The reference screenshots are visual guides only. The ruins look uses a pixel-art stamp kit, scene cards, a layered parallax backdrop, curved shorelines, and shoreline detail pieces.
 - Depth pilot: `src/render/depth.ts` handles elevation, camera pitch, roll, and crest visibility. `src/render/terrain.ts`, `architecture.ts`, `spans.ts`, and `terrainTex.ts` draw projected stone geometry. `src/render/wake.ts` draws the wake trail from track samples.
 - Audio: all engine, water, effect, and music sounds use the Web Audio API in `src/audio/audio.ts`. No audio files are used.
-- Tests: 38 Vitest tests cover timing, gates, barrels, banks, boosts, ghost pace, race results, best-time storage, game phases, scenery layout, elevation bounds, camera limits, crest occlusion, and bank terrain profiles and slices.
+- Tests: 41 Vitest tests cover timing, gates, barrels, banks, boosts, ghost pace, race results, best-time storage, game phases, scenery layout, elevation bounds, camera limits, crest occlusion, cliff beats, bridge abutments, wall pinching, and bank terrain slices.
 
 ### Project Layout
 

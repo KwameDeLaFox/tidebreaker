@@ -11,16 +11,18 @@ import {
   STAIRS_END_S,
   STAIRS_START_S,
   TERRACE_END_S,
-  TERRACE_HEIGHT,
   TERRACE_OUTER_LAT,
   TERRACE_START_S,
   TERRACE_WALL_LAT,
   bankHeightAt,
+  bankWallLatAt,
+  terrainHeightAt,
 } from './depthConfig';
 import type { RenderView } from './depth';
 import { paintStoneColumn, paintTopSurface, type StoneStyle } from './terrainTex';
 import { project, type Camera } from './projection';
 import type { Track } from '../game/track';
+import { CAM_HEIGHT } from './viewport';
 
 const TERRACE_SEED = 17;
 
@@ -32,14 +34,63 @@ export function isStairsS(s: number): boolean {
   return s >= STAIRS_START_S && s <= STAIRS_END_S;
 }
 
-/** Quantized wall height: flat terrace except for the stair rise. */
+function eyeHeightAt(view: RenderView, track: Track, s: number): number {
+  return CAM_HEIGHT + view.camElevation - track.elevationAt(s);
+}
+
+/** Broken reflection columns, contact shadow, and foam patches at a wall foot. */
+function drawWallWaterEffects(
+  ctx: Ctx,
+  view: RenderView,
+  x: number,
+  baseRow: number,
+  shadowH: number,
+  reflectH: number,
+  seed: number,
+  sWorld: number,
+  cliff: boolean,
+): void {
+  if (baseRow >= view.height) return;
+  const group = Math.floor(x / 4);
+  const grpSeed = group + seed * 13;
+  for (let k = 1; k <= shadowH; k++) {
+    const yy = baseRow + k;
+    if (yy >= view.height) break;
+    if (k <= 2 || hash2(group + seed, k + Math.floor(sWorld * 0.5)) > 0.35) {
+      px(ctx, x, yy, P.ruinWaterShadow);
+    }
+  }
+  const foam = hash2(group + seed * 5, Math.floor(sWorld / 1.6) + 11);
+  if (foam > 0.72 && baseRow + 1 < view.height) {
+    px(ctx, x, baseRow + 1, P.ruinWaterFoam);
+    if (foam > 0.86 && baseRow + 2 < view.height) px(ctx, x, baseRow + 2, P.ruinWaterFoamShade);
+  }
+  if (hash2(grpSeed, Math.floor(sWorld / 2.4) + 7) <= 0.5) return;
+  const toneA = cliff ? P.ruinCliffShade : P.ruinStoneShade;
+  const toneB = cliff ? P.ruinCliffMid : P.ruinStoneMid;
+  for (let j = 0; j < reflectH; j++) {
+    const yy = baseRow + shadowH + 1 + j;
+    if (yy >= view.height) break;
+    const fade = 1 - j / reflectH;
+    if (fade < 0.22) break;
+    const seg = Math.floor(j / 10);
+    const blockRow = Math.floor(j / 4);
+    const h = hash2(grpSeed + seg * 19, blockRow + 5);
+    if (h > 0.3 + (1 - fade) * 0.5) continue;
+    const tone = hash2(grpSeed + seg * 3, 23) > 0.45 ? toneA : toneB;
+    px(ctx, x, yy, tone);
+  }
+}
+
+/** Quantized wall height: flat terrace except for the stair rise and bridge abutment. */
 export function terraceTopHeightAt(s: number): number {
+  const h = terrainHeightAt(s, -1);
   if (isStairsS(s)) {
     const t = (s - STAIRS_START_S) / (STAIRS_END_S - STAIRS_START_S);
     const steps = 11;
-    return (TERRACE_HEIGHT * (Math.floor(t * steps) + 1)) / steps;
+    return (h * (Math.floor(t * steps) + 1)) / steps;
   }
-  return TERRACE_HEIGHT;
+  return h;
 }
 
 /**
@@ -79,10 +130,6 @@ export function drawTerraceSlice(
   const xEnd = Math.min(view.width + 2, Math.ceil(xR));
   const stairsMid = isStairsS((from + to) / 2);
   const avgScale = (bA.scale + bB.scale) * 0.5;
-  const shadowColor = P.ruinWaterShadow;
-  const shadowAlt = P.ruinWaterDeep;
-  const reflectA = P.ruinStoneShade;
-  const reflectB = P.ruinStoneLight;
   const reflectH = clamp(Math.round(avgScale * 1.6), 5, 44);
   const shadowH = clamp(Math.round(avgScale * 0.35), 1, 6);
 
@@ -95,67 +142,61 @@ export function drawTerraceSlice(
     const hTop = terraceTopHeightAt(sWorld);
     const yTop = yBase - hTop * scaleCol;
 
+    const cliffCol = hTop > 3.2;
     if (yBase - yTop >= 0.6) {
       paintStoneColumn(ctx, x, yTop, yBase, {
         coord: sWorld,
         hBottom: localE,
         hTop: localE + hTop,
-        style: stairsMid ? 'front' : 'wall',
+        style: cliffCol ? 'cliff' : stairsMid ? 'front' : 'wall',
         seed: TERRACE_SEED,
         wetBase: true,
-        frieze: !stairsMid && hTop > 1.9,
-        mossTop: stairsMid ? 0 : 0.4,
-        pilaster: stairsMid ? 0 : 15,
+        frieze: !cliffCol && !stairsMid && hTop > 1.9,
+        mossTop: cliffCol ? 0.6 : stairsMid ? 0 : 0.4,
+        pilaster: !cliffCol && !stairsMid ? 15 : 0,
       });
     }
-
-    // Dark contact shadow and broken reflection on the water below the wall.
     const baseRow = Math.round(yBase);
-    if (baseRow < view.height) {
-      for (let k = 1; k <= shadowH; k++) {
-        const yy = baseRow + k;
-        if (yy >= view.height) break;
-        if (k <= 2 || (x + yy) % 2 === 0) {
-          px(ctx, x, yy, shadowColor);
-        }
-      }
-      // foam fleck at the base
-      if (hash2(x + TERRACE_SEED, Math.floor(yBase)) > 0.58) {
-        px(ctx, x, baseRow + 1, P.ruinWaterFoam);
-      }
-      const ripple = Math.floor(sWorld * 0.9 + (x % 5) * 0.37);
-      for (let j = 0; j < reflectH; j++) {
-        const yy = baseRow + shadowH + 1 + j;
-        if (yy >= view.height) break;
-        const band = Math.floor(yy / 3);
-        const h = hash2(ripple + band * 13, x * 3 + 1);
-        if (h < 0.42) continue;
-        const fade = 1 - j / reflectH;
-        if (h < 0.42 + fade * 0.32) {
-          px(ctx, x, yy, j % 2 === 0 ? reflectA : reflectB);
-        } else if (h > 0.9) {
-          px(ctx, x, yy, shadowAlt);
-        }
-      }
-    }
+    drawWallWaterEffects(
+      ctx,
+      view,
+      x,
+      baseRow,
+      shadowH,
+      reflectH,
+      TERRACE_SEED,
+      sWorld,
+      cliffCol,
+    );
   }
 
   // Lit top surface strip of the terrace between the wall lip and the outer edge.
-  const oA = project(view, cam, track, bendProfile, from, TERRACE_OUTER_LAT, hA);
-  const oB = project(view, cam, track, bendProfile, to, TERRACE_OUTER_LAT, hB);
-  if (oA && oB) {
-    paintTopSurface(
-      ctx,
-      [
-        [tA.x, tA.y],
-        [tB.x, tB.y],
-        [oB.x, oB.y],
-        [oA.x, oA.y],
-      ],
-      Math.floor(to),
-    );
-    // dark outer lip so the top plane reads as a solid slab
-    rect(ctx, Math.round(oA.x), Math.round(oA.y), Math.max(1, Math.round(Math.abs(tA.x - oA.x))), 2, P.ruinStoneShade);
+  const avgTop = (hA + hB) * 0.5;
+  const eye = eyeHeightAt(view, track, (from + to) * 0.5);
+  if (avgTop < eye - 0.12) {
+    const oA = project(view, cam, track, bendProfile, from, TERRACE_OUTER_LAT, hA);
+    const oB = project(view, cam, track, bendProfile, to, TERRACE_OUTER_LAT, hB);
+    if (oA && oB) {
+      paintTopSurface(
+        ctx,
+        [
+          [tA.x, tA.y],
+          [tB.x, tB.y],
+          [oB.x, oB.y],
+          [oA.x, oA.y],
+        ],
+        Math.floor(to),
+      );
+      // dark lip along the outer top edge so the slab reads solid
+      rect(
+        ctx,
+        Math.round(Math.min(oA.x, oB.x)),
+        Math.round(Math.min(oA.y, oB.y)),
+        Math.max(1, Math.abs(Math.round(oB.x - oA.x))),
+        2,
+        P.ruinStoneShade,
+      );
+    }
   }
 }
 
@@ -177,7 +218,7 @@ export function terraceSliceItems(camS: number, step: number): Array<{ s: number
 export type BankSide = -1 | 1;
 
 export function bankTopHeightAt(s: number, side: BankSide): number {
-  return bankHeightAt(s, side);
+  return terrainHeightAt(s, side);
 }
 
 export interface BankSliceItem {
@@ -352,14 +393,12 @@ function drawBankStairFace(
       } else {
         color = frac > 0.36 ? P.ruinStoneMid : P.ruinStoneShade;
       }
-      const n = hash2(idx + 3, Math.floor(sWorld * 0.8));
-      if (n > 0.82 && frac > 0.52) color = P.ruinStoneLight;
       px(ctx, x, y, color);
     }
     // Landing edge at the top of the bay
     rect(ctx, x, topPx, 1, 1, P.ruinStoneHi);
-    // Light wear and moss at the waterline
-    if (hash2(Math.floor(sWorld * 1.7) + 4, 11) > 0.58) {
+    // Clustered moss at the waterline, grouped in 3px columns.
+    if (hash2(Math.floor(x / 3) + 3, Math.floor(sWorld / 1.7) + 4) > 0.62) {
       const my = Math.round(yBase - Math.min(4, 0.3 * scaleCol));
       px(ctx, x, my, P.ruinStoneMoss);
     }
@@ -382,16 +421,17 @@ export function drawBankSlice(
   const from = Math.max(s0, cam.s + 1.1, 0);
   const to = Math.min(s1, PILOT_END_S);
   if (to <= from + 0.05) return;
-  const wallLat = side * BANK_WALL_LAT;
+  const latA = side * bankWallLatAt(from, side);
+  const latB = side * bankWallLatAt(to, side);
   const outerLat = side * BANK_OUTER_LAT;
   const hA = bankTopHeightAt(from, side);
   const hB = bankTopHeightAt(to, side);
   const eA = track.elevationAt(from);
   const eB = track.elevationAt(to);
-  const bA = project(view, cam, track, bendProfile, from, wallLat, 0);
-  const bB = project(view, cam, track, bendProfile, to, wallLat, 0);
-  const tA = project(view, cam, track, bendProfile, from, wallLat, hA);
-  const tB = project(view, cam, track, bendProfile, to, wallLat, hB);
+  const bA = project(view, cam, track, bendProfile, from, latA, 0);
+  const bB = project(view, cam, track, bendProfile, to, latB, 0);
+  const tA = project(view, cam, track, bendProfile, from, latA, hA);
+  const tB = project(view, cam, track, bendProfile, to, latB, hB);
   if (!bA || !bB || !tA || !tB) return;
   const xA = bA.x;
   const xB = bB.x;
@@ -402,11 +442,8 @@ export function drawBankSlice(
   const avgTop = (hA + hB) * 0.5;
   const avgScale = (bA.scale + bB.scale) * 0.5;
   const shadowH = clamp(Math.round(avgScale * 0.3), 1, 5);
-  const reflectH = clamp(Math.round(avgScale * (0.7 + avgTop * 0.55)), 3, 42);
-  const shadowColor = P.ruinWaterShadow;
-  const shadowAlt = P.ruinWaterDeep;
-  const reflectA = P.ruinStoneShade;
-  const reflectB = P.ruinStoneLight;
+  const reflectH = clamp(Math.round(avgScale * (0.7 + avgTop * 0.38)), 3, 36);
+  const seed = 31 + (side > 0 ? 7 : 0);
 
   for (let x = xStart; x <= xEnd; x++) {
     const t = clamp((x - xA) / (xB - xA), 0, 1);
@@ -416,7 +453,7 @@ export function drawBankSlice(
     const scaleCol = bA.scale + (bB.scale - bA.scale) * t;
     const hCol = bankTopHeightAt(sWorld, side);
     const yTop = yBase - hCol * scaleCol;
-    const style: StoneStyle = hCol < 1.05 ? 'bank' : 'wall';
+    const style: StoneStyle = hCol > 3.2 ? 'cliff' : hCol < 1.05 ? 'bank' : 'wall';
 
     if (hCol > 0.12 && yBase - yTop >= 0.5) {
       paintStoneColumn(ctx, x, yTop, yBase, {
@@ -424,42 +461,27 @@ export function drawBankSlice(
         hBottom: localE,
         hTop: localE + hCol,
         style,
-        seed: 31 + (side > 0 ? 7 : 0),
+        seed,
         wetBase: true,
         frieze: style === 'wall' && hCol > 1.85,
-        mossTop: style === 'bank' ? 0.42 : 0.38,
+        mossTop: style === 'cliff' ? 0.6 : style === 'bank' ? 0.42 : 0.38,
         pilaster: style === 'wall' ? 15 : 0,
       });
-      // stain and moss at the foot of the wall
-      const basePx = Math.round(yBase);
-      if (basePx < view.height && hash2(Math.floor(sWorld * 2.2) + (side > 0 ? 7 : 3), 11) > 0.72) {
-        const my = Math.round(yBase - Math.min(5, 0.35 * scaleCol));
-        px(ctx, x, my, P.ruinStoneMoss);
-        px(ctx, x, my + 1, P.ruinStoneMossLight);
-      }
     }
 
-    // Contact shadow, foam fleck, and broken reflection on the water.
+    // Contact shadow, foam patches, and reflection columns on the water.
     const baseRow = Math.round(yBase);
-    if (baseRow < view.height) {
-      for (let k = 1; k <= shadowH; k++) {
-        const yy = baseRow + k;
-        if (yy >= view.height) break;
-        if (k <= 2 || (x + yy) % 2 === 0) px(ctx, x, yy, shadowColor);
-      }
-      if (hash2(x + side * 3, baseRow) > 0.62) px(ctx, x, baseRow + 1, P.ruinWaterFoam);
-      const ripple = Math.floor(sWorld * 0.9 + (x % 5) * 0.37);
-      for (let j = 0; j < reflectH; j++) {
-        const yy = baseRow + shadowH + 1 + j;
-        if (yy >= view.height) break;
-        const band = Math.floor(yy / 3);
-        const h = hash2(ripple + band * 13, x * 3 + 1);
-        if (h < 0.46) continue;
-        const fade = 1 - j / reflectH;
-        if (h < 0.46 + fade * 0.3) px(ctx, x, yy, j % 2 === 0 ? reflectA : reflectB);
-        else if (h > 0.91) px(ctx, x, yy, shadowAlt);
-      }
-    }
+    drawWallWaterEffects(
+      ctx,
+      view,
+      x,
+      baseRow,
+      shadowH,
+      reflectH,
+      seed,
+      sWorld,
+      style === 'cliff',
+    );
   }
 
   // Staircase landing cut into the right bank.
@@ -477,31 +499,36 @@ export function drawBankSlice(
     drawBankOutlet(ctx, view, cam, track, bendProfile, side, BANK_OUTLET_RIGHT_S, time);
   }
 
-  // Lit top surface strip and its dark outer lip.
-  const oA = project(view, cam, track, bendProfile, from, outerLat, hA);
-  const oB = project(view, cam, track, bendProfile, to, outerLat, hB);
-  if (oA && oB) {
-    const low = avgTop < 1.05;
-    paintTopSurface(
-      ctx,
-      [
-        [tA.x, tA.y],
-        [tB.x, tB.y],
-        [oB.x, oB.y],
-        [oA.x, oA.y],
-      ],
-      Math.floor(to) + (side > 0 ? 3 : 0),
-      low ? P.ruinSandLight : P.ruinStoneLight,
-      low ? P.ruinSandMid : P.ruinStoneMid,
-      low ? P.ruinSandHi : P.ruinStoneHi,
-    );
-    rect(
-      ctx,
-      Math.round(Math.min(oA.x, oB.x)),
-      Math.round(Math.min(oA.y, oB.y)),
-      Math.max(1, Math.abs(Math.round(oB.x - oA.x))),
-      2,
-      P.ruinStoneShade,
-    );
+  // Lit top surface strip and its dark outer lip. Tall cliff tops sit above
+  // the eye line, so they show only their sunlit cap.
+  const eye = eyeHeightAt(view, track, (from + to) * 0.5);
+  if (avgTop < eye - 0.12) {
+    const oA = project(view, cam, track, bendProfile, from, outerLat, hA);
+    const oB = project(view, cam, track, bendProfile, to, outerLat, hB);
+    if (oA && oB) {
+      const low = avgTop < 1.05;
+      paintTopSurface(
+        ctx,
+        [
+          [tA.x, tA.y],
+          [tB.x, tB.y],
+          [oB.x, oB.y],
+          [oA.x, oA.y],
+        ],
+        Math.floor(to) + (side > 0 ? 3 : 0),
+        low ? P.ruinSandLight : P.ruinStoneLight,
+        low ? P.ruinSandMid : P.ruinStoneMid,
+        low ? P.ruinSandHi : P.ruinStoneHi,
+      );
+      // Outer lip follows the visible top edge.
+      rect(
+        ctx,
+        Math.round(Math.min(oA.x, oB.x)),
+        Math.round(Math.min(oA.y, oB.y)),
+        Math.max(1, Math.abs(Math.round(oB.x - oA.x))),
+        2,
+        low ? P.ruinSandShade : P.ruinStoneShade,
+      );
+    }
   }
 }

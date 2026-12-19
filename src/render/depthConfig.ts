@@ -49,7 +49,11 @@ export function inTerraceRange(s: number): boolean {
 export const PILOT_END_U = 0.27;
 export const PILOT_END_S = toS(PILOT_END_U);
 export const BANK_WALL_LAT = 1.26;
+export const BANK_LEFT_WALL_LAT = 1.3;
+export const BANK_CLIFF_WALL_LAT = 1.17;
 export const BANK_OUTER_LAT = 2.28;
+export const START_CLIFF_HEIGHT = 14.0;
+export const BRIDGE_ABUTMENT_HEIGHT = 10.5;
 export const BANK_SLICE_S = 4;
 export const BANK_STAIRS_RIGHT_START_S = 1020;
 export const BANK_STAIRS_RIGHT_END_S = 1046;
@@ -59,24 +63,121 @@ type Side = -1 | 1;
 
 // [u, left height, right height] in metres above the local water.
 const BANK_PROFILE: Array<[number, number, number]> = [
-  [0.0, 0.55, 0.7],
-  [0.02, 0.75, 1.05],
-  [0.04, 1.2, 0.85],
-  [0.06, 0.95, 1.35],
-  [0.073, 2.2, 1.15],
-  [0.092, 2.2, 1.45],
-  [0.116, 2.2, 1.7],
-  [0.138, 1.45, 1.95],
-  [0.16, 1.25, 1.55],
-  [0.185, 1.85, 1.3],
-  [0.21, 1.4, 1.8],
-  [0.238, 1.85, 1.55],
-  [0.258, 1.4, 1.45],
+  [0.0, 0.9, 1.0],
+  [0.02, 1.2, 1.4],
+  [0.04, 1.6, 1.25],
+  [0.06, 1.4, 1.8],
+  [0.073, 2.2, 1.7],
+  [0.092, 2.2, 2.0],
+  [0.116, 2.2, 2.3],
+  [0.138, 2.2, 2.6],
+  [0.16, 2.0, 2.2],
+  [0.185, 2.6, 1.9],
+  [0.21, 2.1, 2.5],
+  [0.238, 2.6, 2.2],
+  [0.258, 2.0, 2.05],
   [0.27, 0.0, 0.0],
 ];
 
 export function inPilotBankZone(s: number): boolean {
   return s >= 0 && s <= PILOT_END_S;
+}
+
+interface CliffBeat {
+  side: Side;
+  s0: number;
+  sPeak0: number;
+  sPeak1: number;
+  s1: number;
+  height: number;
+  wallLat?: number;
+}
+
+// Tall bank beats that rise above the camera eye line: one cliff near the start
+// on the right bank and one abutment cliff at each end of the bridge on both banks.
+const CLIFF_BEATS: CliffBeat[] = [
+  {
+    side: 1,
+    s0: 96,
+    sPeak0: 128,
+    sPeak1: 256,
+    s1: 292,
+    height: START_CLIFF_HEIGHT,
+    wallLat: BANK_CLIFF_WALL_LAT,
+  },
+  {
+    side: -1,
+    s0: 724,
+    sPeak0: 750,
+    sPeak1: 794,
+    s1: 820,
+    height: BRIDGE_ABUTMENT_HEIGHT,
+    wallLat: BANK_LEFT_WALL_LAT,
+  },
+  {
+    side: 1,
+    s0: 724,
+    sPeak0: 750,
+    sPeak1: 794,
+    s1: 820,
+    height: BRIDGE_ABUTMENT_HEIGHT,
+    wallLat: BANK_WALL_LAT,
+  },
+];
+
+function beatBlend(beat: CliffBeat, s: number): number {
+  if (s <= beat.s0 || s >= beat.s1) return 0;
+  if (s < beat.sPeak0) {
+    const t = (s - beat.s0) / (beat.sPeak0 - beat.s0);
+    return t * t * (3 - 2 * t);
+  }
+  if (s <= beat.sPeak1) return 1;
+  const t = (s - beat.sPeak1) / (beat.s1 - beat.sPeak1);
+  return 1 - t * t * (3 - 2 * t);
+}
+
+function beatRise(beat: CliffBeat, s: number): number {
+  if (s <= beat.s0 || s >= beat.s1) return 0;
+  if (s < beat.sPeak0) {
+    const t = (s - beat.s0) / (beat.sPeak0 - beat.s0);
+    return beat.height * t * t * (3 - 2 * t);
+  }
+  if (s <= beat.sPeak1) return beat.height;
+  const t = (s - beat.sPeak1) / (beat.s1 - beat.sPeak1);
+  return beat.height * (1 - t * t * (3 - 2 * t));
+}
+
+/** Extra cliff height above water for tall beats in zone 0. */
+export function cliffHeightAt(s: number, side: Side): number {
+  let best = 0;
+  for (const beat of CLIFF_BEATS) {
+    if (beat.side !== side) continue;
+    const h = beatRise(beat, s);
+    if (h > best) best = h;
+  }
+  return best;
+}
+
+/** Full visual bank height including tall cliffs and bridge abutments. */
+export function terrainHeightAt(s: number, side: Side): number {
+  if (s <= 0 || s >= PILOT_END_S) return 0;
+  return Math.max(bankHeightAt(s, side), cliffHeightAt(s, side));
+}
+
+/** Lateral position of the bank wall face. Tall cliffs pinch closer to the waterline. */
+export function bankWallLatAt(s: number, side: Side): number {
+  const baseLat = side === 1 ? BANK_WALL_LAT : BANK_LEFT_WALL_LAT;
+  let best = 0;
+  let lat = baseLat;
+  for (const beat of CLIFF_BEATS) {
+    if (beat.side !== side || beat.wallLat === undefined) continue;
+    const w = beatBlend(beat, s);
+    if (w > best) {
+      best = w;
+      lat = baseLat + (beat.wallLat - baseLat) * w;
+    }
+  }
+  return lat;
 }
 
 /** Visual bank height in metres above local water for zone 0. */

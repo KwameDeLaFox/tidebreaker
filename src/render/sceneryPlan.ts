@@ -78,16 +78,16 @@ const PILOT_LANDMARKS: Array<[RuinAssetId, number, Side]> = [
 const FILLER_CYCLE: RuinAssetId[] = [
   'fernBank',
   'palmCluster',
+  'canopyTreeA',
   'boulderGrove',
+  'brokenArch',
+  'palmCluster',
+  'canopyTreeB',
+  'fernBank',
+  'steppedTower',
   'fallenBlocks',
   'palmCluster',
   'canopyTreeA',
-  'boulderGrove',
-  'fernBank',
-  'canopyTreeB',
-  'fallenBlocks',
-  'boulderGrove',
-  'palmCluster',
 ];
 
 function hashUnit(n: number): number {
@@ -100,19 +100,19 @@ function buildPilotDefs(): CardDef[] {
   for (const [kind, u, side] of PILOT_LANDMARKS) {
     defs.push({ kind, u, lat: side * ANCHOR[kind], flip: false });
   }
-  // Dense banks: one supporting card every ~22 metres, alternating sides.
-  // Each side gets a card roughly every 43 metres.
+  // Dense banks: one supporting card every ~13 metres, alternating sides.
+  // Each side gets a card roughly every 26 metres at varied depths.
   let side: Side = -1;
   let index = 0;
-  for (let u = 0.0065; u < 0.269; u += 0.00305) {
-    const jitter = (hashUnit(index * 5.1 + 2) - 0.5) * 0.0012;
+  for (let u = 0.0065; u < 0.269; u += 0.0019) {
+    const jitter = (hashUnit(index * 5.1 + 2) - 0.5) * 0.0008;
     const cu = u + jitter;
     const blocked = PILOT_LANDMARKS.some(
-      ([, lu, lside]) => lside === side && Math.abs(lu - cu) < 0.002,
+      ([, lu, lside]) => lside === side && Math.abs(lu - cu) < 0.0014,
     );
     if (!blocked) {
       const kind = FILLER_CYCLE[index % FILLER_CYCLE.length];
-      const latMag = ANCHOR[kind] + 0.02 + hashUnit(index * 3.7 + 9) * 0.08;
+      const latMag = ANCHOR[kind] + 0.03 + hashUnit(index * 3.7 + 9) * 0.16;
       defs.push({
         kind,
         u: cu,

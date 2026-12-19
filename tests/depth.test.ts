@@ -9,6 +9,9 @@ import {
 import { createRace } from '../src/game/race';
 import { createTrack } from '../src/game/track';
 import {
+  BRIDGE_ABUTMENT_HEIGHT,
+  BANK_CLIFF_WALL_LAT,
+  BANK_LEFT_WALL_LAT,
   BANK_OUTER_LAT,
   BANK_SLICE_S,
   BANK_STAIRS_RIGHT_END_S,
@@ -17,15 +20,23 @@ import {
   BRIDGE_CENTER_S,
   BRIDGE_HALF_LEN,
   PILOT_END_S,
+  START_CLIFF_HEIGHT,
   TEMPLE_CENTER_S,
   TEMPLE_FRONT_LAT,
   TERRACE_END_S,
   TERRACE_START_S,
   bankHeightAt,
+  bankWallLatAt,
   inPilotBankZone,
   inTerraceRange,
+  terrainHeightAt,
 } from '../src/render/depthConfig';
-import { bankSliceItems, bankTopHeightAt } from '../src/render/terrain';
+import {
+  bankSliceItems,
+  bankTopHeightAt,
+  terraceTopHeightAt,
+} from '../src/render/terrain';
+import { shoreLat } from '../src/render/water';
 import {
   crestClipY,
   crestMinR,
@@ -182,7 +193,7 @@ describe('universal bank terrain', () => {
       for (const side of [-1, 1] as const) {
         const h = bankHeightAt(s, side);
         expect(h).toBeGreaterThanOrEqual(0);
-        expect(h).toBeLessThanOrEqual(2.2 + 1e-9);
+        expect(h).toBeLessThanOrEqual(2.6 + 1e-9);
       }
     }
   });
@@ -198,9 +209,49 @@ describe('universal bank terrain', () => {
     }
   });
 
-  it('matches the terrace height on the left terrace range', () => {
-    for (let s = TERRACE_START_S + 4; s <= TERRACE_END_S - 4; s += 10) {
-      expect(bankHeightAt(s, -1)).toBeCloseTo(2.2, 5);
+  it('matches the terrace height away from the bridge abutment', () => {
+    expect(terraceTopHeightAt(620)).toBeCloseTo(2.2, 5);
+    expect(terraceTopHeightAt(700)).toBeCloseTo(2.2, 5);
+    expect(terraceTopHeightAt(BRIDGE_CENTER_S)).toBeCloseTo(BRIDGE_ABUTMENT_HEIGHT, 5);
+  });
+
+  it('raises one tall cliff near the start and abutments at the bridge', () => {
+    expect(START_CLIFF_HEIGHT).toBeGreaterThanOrEqual(12);
+    expect(BRIDGE_ABUTMENT_HEIGHT).toBeGreaterThan(9);
+    expect(terrainHeightAt(180, 1)).toBeCloseTo(START_CLIFF_HEIGHT, 5);
+    expect(terrainHeightAt(180, -1)).toBeLessThan(2);
+    expect(terrainHeightAt(40, 1)).toBeLessThan(2);
+    expect(terrainHeightAt(340, 1)).toBeLessThan(2);
+    for (let s = BRIDGE_CENTER_S - 12; s <= BRIDGE_CENTER_S + 12; s += 4) {
+      expect(terrainHeightAt(s, 1)).toBeCloseTo(BRIDGE_ABUTMENT_HEIGHT, 5);
+      expect(terrainHeightAt(s, -1)).toBeCloseTo(BRIDGE_ABUTMENT_HEIGHT, 5);
+    }
+    expect(terrainHeightAt(650, 1)).toBeLessThan(2.5);
+  });
+
+  it('keeps full terrain height bounded and continuous', () => {
+    for (const side of [-1, 1] as const) {
+      let previous = terrainHeightAt(1, side);
+      for (let s = 2; s <= PILOT_END_S; s += 1) {
+        const h = terrainHeightAt(s, side);
+        expect(h).toBeGreaterThanOrEqual(0);
+        expect(h).toBeLessThanOrEqual(START_CLIFF_HEIGHT + 1e-9);
+        expect(Math.abs(h - previous)).toBeLessThan(0.8);
+        previous = h;
+      }
+    }
+  });
+
+  it('pinches the cliff wall near the waterline without touching it', () => {
+    expect(bankWallLatAt(180, 1)).toBeCloseTo(BANK_CLIFF_WALL_LAT, 5);
+    expect(BANK_CLIFF_WALL_LAT).toBeLessThan(BANK_WALL_LAT);
+    expect(bankWallLatAt(400, 1)).toBeCloseTo(BANK_WALL_LAT, 6);
+    expect(bankWallLatAt(400, -1)).toBeCloseTo(BANK_LEFT_WALL_LAT, 6);
+    expect(bankWallLatAt(BRIDGE_CENTER_S, -1)).toBeCloseTo(BANK_LEFT_WALL_LAT, 6);
+    for (let s = 1; s < PILOT_END_S; s += 7) {
+      for (const side of [-1, 1] as const) {
+        expect(bankWallLatAt(s, side)).toBeGreaterThan(shoreLat(s, side) + 0.02);
+      }
     }
   });
 

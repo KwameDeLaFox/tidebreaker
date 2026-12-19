@@ -7,15 +7,14 @@ import { drawTemple } from './architecture';
 import { drawGhostBoat } from './boat';
 import { crestClipY, crestMinR, type RenderView } from './depth';
 import {
-  BANK_WALL_LAT,
   BRIDGE_CENTER_S,
   BRIDGE_HALF_LEN,
   TEMPLE_CENTER_S,
   TEMPLE_HALF_LEN,
   TERRACE_SLICE_S,
-  bankHeightAt,
+  bankWallLatAt,
   inPilotBankZone,
-  inTerraceRange,
+  terrainHeightAt,
 } from './depthConfig';
 import type { RenderModel } from './model';
 import {
@@ -465,10 +464,23 @@ export function drawObjects(
 
   for (const card of getSceneryPlan()) {
     if (card.s <= camS + 0.8 || card.s > camS + FAR_DIST) continue;
-    if (view.depth && card.lat < 0 && inTerraceRange(card.s)) continue;
+    // Keep the projected temple footprint clear of flat cards.
+    if (
+      view.depth &&
+      card.lat < 0 &&
+      Math.abs(card.s - TEMPLE_CENTER_S) <= TEMPLE_HALF_LEN + 5 &&
+      Math.abs(card.lat) <= 2.5
+    ) {
+      continue;
+    }
     let lift = card.baseHeight ?? 0;
-    if (view.depth && inPilotBankZone(card.s) && Math.abs(card.lat) >= BANK_WALL_LAT - 0.02) {
-      lift += bankHeightAt(card.s, card.lat < 0 ? -1 : 1);
+    const cardSide: -1 | 1 = card.lat < 0 ? -1 : 1;
+    if (
+      view.depth &&
+      inPilotBankZone(card.s) &&
+      Math.abs(card.lat) >= bankWallLatAt(card.s, cardSide) - 0.02
+    ) {
+      lift += terrainHeightAt(card.s, cardSide);
     }
     items.push({
       kind: 'card',
@@ -481,14 +493,13 @@ export function drawObjects(
   }
 
   // Small shoreline details line both water edges continuously.
-  const edgeStep = 5.4;
+  const edgeStep = 4.2;
   const edgeStart = Math.floor((camS + 0.5) / edgeStep);
   const edgeEnd = Math.ceil((camS + FAR_DIST) / edgeStep);
   for (let n = edgeStart; n <= edgeEnd; n++) {
     const s = n * edgeStep + 0.7;
     if (s <= camS + 1.2 || s > camS + FAR_DIST) continue;
     for (const side of [-1, 1] as const) {
-      if (view.depth && side === -1 && inTerraceRange(s)) continue;
       if (hash2(n * 13 + (side > 0 ? 7 : 3), 29) > 0.9) continue;
       const pick = hash2(n * 7 + (side > 0 ? 5 : 11), 17);
       let kind: RuinAssetId;
@@ -501,9 +512,16 @@ export function drawObjects(
       const shore = shoreLat(s, side);
       const rLat = hash2(n * 5 + (side > 0 ? 3 : 9), 41);
       const onWallBank = view.depth && inPilotBankZone(s);
-      const latAbs = onWallBank
-        ? shore + 0.03 + rLat * Math.max(0.02, BANK_WALL_LAT - shore - 0.06)
-        : shore + 0.07 + rLat * 0.19;
+      let latAbs: number;
+      if (onWallBank) {
+        const wallLat = bankWallLatAt(s, side);
+        const shelf = wallLat - shore;
+        if (shelf < 0.02) continue;
+        const baseOff = Math.min(0.02, shelf * 0.4);
+        latAbs = shore + baseOff + rLat * Math.max(0.01, shelf - baseOff - 0.015);
+      } else {
+        latAbs = shore + 0.07 + rLat * 0.19;
+      }
       items.push({
         kind: 'card',
         s,

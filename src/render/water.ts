@@ -1,5 +1,5 @@
 import { PALETTE as P, hash2, mixHex } from '../art/palette';
-import { px, rect, type Ctx } from '../art/pixel';
+import { rect, type Ctx } from '../art/pixel';
 import type { ZoneBlend, Track } from '../game/track';
 import { BRIDGE_CENTER_S, BRIDGE_HALF_LEN } from './depthConfig';
 import type { RenderView } from './depth';
@@ -218,7 +218,7 @@ function drawBank(
 
   // Texture dashes, scaled by bank width so far rows stay clean.
   if (span > 6 && dz < 150) {
-    const count = dz < 35 ? 10 : 5;
+    const count = dz < 35 ? 6 : 3;
     for (let k = 0; k < count; k++) {
       const h = hash2(Math.floor(s * 2.2) + k * 37 + side * 101, y * 7 + k * 5 + 3);
       const frac = 0.02 + hash2(k * 13 + side, y * 3 + Math.floor(s * 1.8)) * 0.95;
@@ -327,39 +327,36 @@ export function drawWater(
       rect(ctx, xa, y, Math.max(1, Math.round(sideW * 0.42)), 1, edgeCol);
       rect(ctx, xb - sideW + 1, y, sideW, 1, sideCol);
       rect(ctx, xb - Math.round(sideW * 0.42) + 1, y, Math.round(sideW * 0.42), 1, edgeCol);
-      // Dither the transition into the bright center
-      for (let k = 0; k < 5; k++) {
-        const h = hash2(xa + sideW + k, y * 3 + 1);
-        if (h > 0.45) px(ctx, xa + sideW + k, y, mix(zone.mid, zone.deep, 0.38));
-        const h2 = hash2(xb - sideW - k, y * 3 + 2);
-        if (h2 > 0.45) px(ctx, xb - sideW - k, y, mix(zone.mid, zone.deep, 0.38));
+      // Clean two pixel transition strips into the center lane.
+      const transition = mix(zone.mid, zone.deep, 0.38);
+      if (xa + sideW + 2 < xb - sideW) {
+        rect(ctx, xa + sideW, y, 2, 1, mix(transition, zone.waterHaze, hazeT));
+        rect(ctx, xb - sideW - 1, y, 2, 1, mix(transition, zone.waterHaze, hazeT));
       }
     }
 
-    // Dark cast shadow from the bridge deck.
+    // Clean dark cast shadow band from the bridge deck.
     if (view.depth && Math.abs(s - BRIDGE_CENTER_S) <= BRIDGE_HALF_LEN + 0.5) {
       const shadowCol = mix(mix(zone.deep, zone.base, 0.18), zone.waterHaze, hazeT);
-      for (let x = xa + (y & 1); x <= xb; x += 2) {
-        rect(ctx, x, y, 1, 1, shadowCol);
-      }
+      rect(ctx, xa, y, span, 1, shadowCol);
     }
 
-    // Ripple glints, denser in the bright center.
-    const rippleSeed = Math.floor(s * 4.2 + time * 2.1);
-    const rippleCount = dz < 24 ? 4 + Math.floor(hash2(rippleSeed, y) * 4) : 1 + Math.floor(hash2(rippleSeed, y) * 3);
+    // Broad ripple glints: few per row and longer than before.
+    const rippleSeed = Math.floor(s * 4.2 + time * 1.6);
+    const rippleCount = dz < 24 ? 2 + Math.floor(hash2(rippleSeed, y) * 2) : 1 + Math.floor(hash2(rippleSeed, y) * 1.6);
     if (span > 8) {
       for (let k = 0; k < rippleCount; k++) {
         const h1 = hash2(rippleSeed + k * 131, y * 17 + k * 7 + 1);
         const h2 = hash2(y * 13 + k * 31 + 5, rippleSeed + k * 53);
-        const lat = -0.9 + h1 * 1.8;
+        const lat = -0.82 + h1 * 1.64;
         const cxr = Math.round(centerX + ((lat * halfW * scale) * 1.0));
         if (cxr <= xa + sideW * 0.5 || cxr >= xb - sideW * 0.5) continue;
-        const len = Math.max(1, Math.round((1.6 + h2 * 5.5) * clamp(scale * 0.34, 0.35, 2.3)));
+        const len = Math.max(2, Math.round((3.2 + h2 * 6.5) * clamp(scale * 0.34, 0.4, 2.1)));
         const start = clamp(cxr - Math.floor(len / 2), xa + 1, xb - len);
         if (start + len > xb) continue;
-        const color = h2 > 0.7 ? zone.sparkle : h2 > 0.4 ? zone.bright : zone.light;
+        const color = h2 > 0.72 ? zone.sparkle : h2 > 0.42 ? zone.bright : zone.light;
         rect(ctx, start, y, len, 1, mix(color, zone.waterHaze, hazeT * 0.85));
-        if (h2 > 0.84 && len > 3) rect(ctx, start + 1, y, Math.max(1, len - 4), 1, mix(zone.sparkle, zone.waterHaze, hazeT * 0.7));
+        if (h2 > 0.84 && len > 5) rect(ctx, start + 2, y, Math.max(1, len - 6), 1, mix(zone.sparkle, zone.waterHaze, hazeT * 0.7));
       }
     }
 

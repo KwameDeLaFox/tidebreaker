@@ -242,6 +242,14 @@ export const PALETTE = {
   ruinRockMid: '#858a7e',
   ruinRockShade: '#59635d',
   ruinRockDark: '#38443f',
+  ruinCliffHi: '#f2d8a2',
+  ruinCliffLight: '#d7b07a',
+  ruinCliffMid: '#ad825b',
+  ruinCliffShade: '#7e5e47',
+  ruinCliffDeep: '#4f3c33',
+  ruinCliffWet: '#5d5044',
+  ruinCliffMoss: '#6c9150',
+  ruinCliffMossLight: '#99b96a',
 
   // Vegetation
   ruinLeafDeep: '#12352c',

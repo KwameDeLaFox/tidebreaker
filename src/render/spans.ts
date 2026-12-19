@@ -192,16 +192,27 @@ export function drawBridgeWorld(
         const lat = BRIDGE_LEFT_LAT + (BRIDGE_RIGHT_LAT - BRIDGE_LEFT_LAT) * t;
         const inPier = Math.abs(lat) >= INNER_LAT;
         const rows = Math.min(view.height - baseRow - 1, inPier ? 26 : 7);
-        for (let j = 1; j <= rows; j++) {
-          const yy = baseRow + j;
-          const h = Math.abs(Math.sin(x * 1.7 + j * 2.3));
-          if (!inPier) {
-            if ((x + yy) % 2 === 0) px(ctx, x, yy, P.ruinWaterShadow);
-          } else if (h > 0.48) {
-            px(ctx, x, yy, j % 3 === 0 ? P.ruinStoneShade : P.ruinWaterDeep);
+        const grp = Math.floor(x / 3);
+        if (!inPier) {
+          for (let j = 1; j <= rows; j++) {
+            const yy = baseRow + j;
+            px(ctx, x, yy, P.ruinWaterShadow);
+          }
+        } else {
+          const reflect = h01(grp + 9, 71) > 0.42;
+          for (let j = 1; j <= rows; j++) {
+            const yy = baseRow + j;
+            if (j <= 4) {
+              px(ctx, x, yy, P.ruinWaterDeep);
+            } else if (reflect && h01(grp + 5, Math.floor(j / 4) + 13) > 0.34) {
+              px(ctx, x, yy, j % 5 < 2 ? P.ruinStoneShade : P.ruinWaterDeep);
+            }
+          }
+          if (h01(grp, 47) > 0.7) {
+            px(ctx, x, baseRow + 1, P.ruinWaterFoam);
+            if (h01(grp, 53) > 0.5) px(ctx, x, baseRow + 2, P.ruinWaterFoamShade);
           }
         }
-        if (inPier && h01(x, baseRow) > 0.8) px(ctx, x, baseRow + 1, P.ruinWaterFoam);
       }
     }
   }
