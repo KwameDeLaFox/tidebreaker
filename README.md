@@ -1,0 +1,100 @@
+# TIDEBREAKER
+
+TIDEBREAKER is a 16-bit style jet-boat racing game for the browser. The camera sits behind the boat. The game draws the canal with 2D pixel art and a pseudo-3D projection.
+
+The MVP has one coastal canal track. The player races a ghost rival named `VECTORUNIT_RALF` with a target time of `1:41.86`. Gold gate rings give a speed boost. A missed gate adds `+1.00s`. Red barrels slow the boat.
+
+Play the live game at [kwamedelafox.github.io/tidebreaker](https://kwamedelafox.github.io/tidebreaker/).
+
+## Run the Game
+
+```sh
+cd tidebreaker
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173/` in Chrome.
+
+Other commands:
+
+```sh
+npm test        # run the Vitest suite
+npm run build   # type-check and build for production
+npm run preview # serve the production build
+```
+
+## Deploy
+
+The game is hosted on GitHub Pages from the `main` branch. The workflow at `.github/workflows/deploy-pages.yml` runs the tests, builds the game, and publishes the `dist` folder on each push to `main`.
+
+```sh
+git push origin main
+```
+
+The live URL is `https://kwamedelafox.github.io/tidebreaker/`. The Vite `base` is `./`, so the built assets work at the repository subpath and at the local server root.
+
+GitHub Pages requires a public repository on the GitHub Free plan. A private repository stops the Pages site until the repository becomes public again or the account upgrades to GitHub Pro.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| `W` or `Up` | Throttle |
+| `S` or `Down` | Brake |
+| `A` / `D` or `Left` / `Right` | Steer |
+| `Enter` or `Space` | Start a race or retry |
+| `P` or `Esc` | Pause or resume |
+| `R` | Restart the race |
+| `M` | Mute or unmute audio |
+
+## Gameplay
+
+- The race lasts about 100 seconds. The canal has three zones: Old Harbor, Dock Lane, and Dome Sprint.
+- Ten gold gates cross the canal. A clean pass gives a speed boost for up to 2 seconds. A missed gate adds 1 second to your time.
+- Twelve barrels sit in three clusters. A hit costs 40 percent of current speed and shakes the screen.
+- The banks are soft walls. Contact slows the boat and moves it back toward the center.
+- The ghost boat follows a fixed racing line and never collides. The HUD shows your live time gap to the ghost.
+- The result screen compares your time with `1:41.86`. The best time stays in `localStorage`.
+
+## Technical Notes
+
+- Stack: Vite, TypeScript, and Canvas 2D. The app has no runtime dependencies.
+- Internal resolution: 480×270. The screen scales by whole numbers with nearest-neighbor pixels.
+- Simulation: 60 fixed updates per second. Rendering uses `requestAnimationFrame`.
+- Graphics: all sprites, backdrops, water, gates, HUD icons, and effects use original pixel data and drawing functions in `src/art/` and `src/render/`. The reference screenshots are visual guides only.
+- Audio: all engine, water, effect, and music sounds use the Web Audio API in `src/audio/audio.ts`. No audio files are used.
+- Tests: 18 Vitest tests cover timing, gates, barrels, banks, boosts, ghost pace, race results, best-time storage, and game phases.
+
+### Project Layout
+
+```text
+src/
+  main.ts              Game loop, phase flow, events, debug hook
+  core/                Fixed-step loop, keyboard input, storage
+  game/                Track, physics, race rules, ghost pacer, phase machine
+  art/                 Palette, pixel drawing helpers, sprites, backdrop
+  render/              Projection, water, scenery, objects, boat, effects, HUD, font
+  audio/               Web Audio engine, effects, and music loop
+tests/
+  race.test.ts         Game logic and pace tests
+```
+
+### Development Hook
+
+The dev server exposes `window.__game` for browser checks. Production builds do not include it.
+
+```js
+__game.start()
+__game.skipCountdown()
+__game.jumpTo(2400, 32)
+__game.setSpeed(150, true)
+__game.finish(true)
+__game.pause()
+__game.resume()
+__game.snapshot()
+```
+
+## Out of Scope for the MVP
+
+The MVP excludes AI rival physics, online leaderboards, extra tracks, extra boats, a free 3D camera, gamepad support, touch controls, mobile layout, a track editor, and localization.
